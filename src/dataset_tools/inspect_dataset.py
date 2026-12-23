@@ -1,269 +1,124 @@
+"""Check a rendered dataset set: every image, angle, label and pixel box."""
+
 import argparse
-import csv
+import hashlib
+import json
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
+from PIL import Image
 
-EXPECTED_LABELS = (
-    "approaching",
-    "leaving",
-    "moving_left",
-    "moving_right",
-)
-IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg"}
-REQUIRED_METADATA_COLUMNS = ("relative_path", "label", "model_name")
-IMBALANCE_THRESHOLD = 0.20
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.generation.label_utils import yaw_to_label  # noqa: E402
+from src.generation.metadata_writer import METADATA_COLUMNS, read_metadata  # noqa: E402
+from src.generation.sampling import image_yaw, images_per_model  # noqa: E402
+
+BOX_TOLERANCE_PX = 3
+CAR_ALPHA = 128  # the ground shadow is always more transparent than this
+MAX_PRINTED_ERRORS = 20
 
 
-def parse_args():
-    parser = argparse.ArgumentParser(
-        description="Inspect a generated vehicle orientation dataset."
-    )
-    parser.add_argument(
-        "--dataset-dir",
-        type=Path,
-        required=True,
-        help="Path to a generated dataset directory containing metadata.csv.",
-    )
-    return parser.parse_args()
+def check_angle(row, config):
+    """The angle must be the one that belongs to this car and index, with matching labels."""
+    yaw = float(row["yaw_deg"])
+    if yaw != image_yaw(config, row["model_name"], int(row["image_index"])):
+        yield "wrong yaw_deg"
+    for count in (4, 8, 16):
+        if row[f"label_{count}"] != yaw_to_label(yaw, count):
+            yield f"label_{count} does not match yaw_deg"
+
+
+def check_image(path, row, config):
+    """The image must open, and the car must be where the metadata says."""
+    if not path.is_file():
+        yield "missing image"
+        return
+    try:
+        with Image.open(path) as image:
+            image.load()
+    except OSError as error:
+        yield f"unreadable image: {error}"
+        return
+
+    size = config["image_size"]
+    if image.size != (size, size) or image.mode != "RGBA":
+        yield f"wrong image format: {image.size} {image.mode}"
+        return
+    visible = image.getchannel("A").point(lambda alpha: 255 if alpha >= CAR_ALPHA else 0).getbbox()
+    if visible is None:
+        yield "empty image"
+        return
+
+    box = [float(row[f"box_{side}"]) for side in ("left", "top", "right", "bottom")]
+    # How far the visible part reaches outside the box on each side; negative means it is smaller.
+    outside = [box[0] - visible[0], box[1] - visible[1], visible[2] - box[2], visible[3] - box[3]]
+    if min(box) < 0 or max(box) > size:
+        yield "the car does not fit in the image"
+    if min(outside) < -BOX_TOLERANCE_PX:
+        yield "the car is smaller than its box"
+    if max(outside) > BOX_TOLERANCE_PX:
+        yield "the car is larger than its box"
+
+
+def find_errors(dataset_dir):
+    """Return the list of the problems found, and the metadata rows."""
+    for name in ("config.json", "metadata.csv"):
+        if not (dataset_dir / name).is_file():
+            return [f"missing {name}"], []
+    config = json.loads((dataset_dir / "config.json").read_text(encoding="utf-8"))
+    rows = read_metadata(dataset_dir / "metadata.csv")
+    if not rows:
+        return ["metadata.csv has no rows"], []
+    if tuple(rows[0]) != METADATA_COLUMNS:
+        return [f"wrong metadata columns: {', '.join(rows[0])}"], rows
+
+    errors = []
+    indexes, hashes = defaultdict(list), defaultdict(list)
+    for row in rows:
+        path = dataset_dir / row["relative_path"]
+        indexes[row["model_name"]].append(int(row["image_index"]))
+        for error in (*check_angle(row, config), *check_image(path, row, config)):
+            errors.append(f"{row['relative_path']}: {error}")
+        if path.is_file():
+            hashes[hashlib.md5(path.read_bytes()).hexdigest()].append(row["relative_path"])
+
+    for model_name, found in indexes.items():
+        if sorted(found) != list(range(images_per_model(config))):
+            errors.append(f"{model_name}: missing or repeated image_index")
+    for count in (4, 8, 16):
+        labels = Counter(row[f"label_{count}"] for row in rows)
+        if len(labels) != count or len(set(labels.values())) != 1:
+            errors.append(f"the {count} classes are not equally large")
+    errors += [f"identical images: {', '.join(paths)}" for paths in hashes.values() if len(paths) > 1]
+
+    listed = {row["relative_path"] for row in rows}
+    on_disk = {path.relative_to(dataset_dir).as_posix() for path in dataset_dir.glob("images/*/*")}
+    errors += [f"{path}: not in metadata.csv" for path in sorted(on_disk - listed)]
+    return errors, rows
 
 
 def inspect_dataset(dataset_dir):
-    dataset_dir = dataset_dir.resolve()
-    metadata_path = dataset_dir / "metadata.csv"
-
-    critical_issues = []
-    warnings = []
-    metadata_rows = []
-    metadata_paths = set()
-    missing_metadata_files = []
-    invalid_labels = []
-    unsafe_paths = []
-    label_folder_mismatches = []
-    label_counts = Counter({label: 0 for label in EXPECTED_LABELS})
-    model_counts = Counter()
-
-    if not metadata_path.exists():
-        critical_issues.append(f"Missing metadata file: {metadata_path}")
-    else:
-        metadata_rows = read_metadata_rows(metadata_path, critical_issues)
-
-    image_paths, image_counts, missing_label_folders = scan_label_folders(dataset_dir)
-    for label in missing_label_folders:
-        critical_issues.append(f"Missing expected label folder: {label}")
-
-    for row_number, row in enumerate(metadata_rows, start=2):
-        label = (row.get("label") or "").strip()
-        relative_path_text = (row.get("relative_path") or "").strip()
-        model_name = (row.get("model_name") or "").strip()
-
-        if label in EXPECTED_LABELS:
-            label_counts[label] += 1
-        else:
-            invalid_labels.append(format_row_issue(row_number, label or "<empty>"))
-
-        if model_name:
-            model_counts[model_name] += 1
-
-        safe_path, reason = validate_relative_path(relative_path_text)
-        if not safe_path:
-            unsafe_paths.append(format_row_issue(row_number, reason))
-            continue
-
-        relative_path = Path(relative_path_text)
-        normalized_relative_path = relative_path.as_posix()
-        metadata_paths.add(normalized_relative_path)
-
-        if label in EXPECTED_LABELS and not path_stays_in_label_folder(relative_path, label):
-            label_folder_mismatches.append(
-                f"row {row_number}: relative_path '{relative_path_text}' "
-                f"is not inside '{label}/'"
-            )
-
-        image_path = dataset_dir / relative_path
-        if not image_path.is_file():
-            missing_metadata_files.append(
-                f"row {row_number}: {normalized_relative_path}"
-            )
-
-    orphan_images = sorted(image_paths - metadata_paths)
-
-    for item in unsafe_paths:
-        critical_issues.append(f"Unsafe metadata relative_path: {item}")
-    for item in invalid_labels:
-        critical_issues.append(f"Invalid metadata label: {item}")
-    for item in label_folder_mismatches:
-        critical_issues.append(f"Label/path mismatch: {item}")
-    for item in missing_metadata_files:
-        critical_issues.append(f"Metadata row points to missing image: {item}")
-    for item in orphan_images:
-        critical_issues.append(f"Image exists without metadata: {item}")
-
-    for label in EXPECTED_LABELS:
-        if image_counts[label] == 0:
-            critical_issues.append(f"Class has zero images: {label}")
-
-    imbalance_warning = detect_imbalance(image_counts)
-    if imbalance_warning:
-        warnings.append(imbalance_warning)
-
-    report = {
-        "dataset_dir": dataset_dir,
-        "metadata_path": metadata_path,
-        "total_metadata_rows": len(metadata_rows),
-        "total_image_files": len(image_paths),
-        "missing_metadata_files": missing_metadata_files,
-        "orphan_images": orphan_images,
-        "label_counts": label_counts,
-        "image_counts": image_counts,
-        "model_counts": model_counts,
-        "warnings": warnings,
-        "critical_issues": critical_issues,
-    }
-    return report
-
-
-def read_metadata_rows(metadata_path, critical_issues):
-    try:
-        with metadata_path.open("r", newline="", encoding="utf-8") as csv_file:
-            reader = csv.DictReader(csv_file)
-            fieldnames = reader.fieldnames or []
-            missing_columns = [
-                column for column in REQUIRED_METADATA_COLUMNS
-                if column not in fieldnames
-            ]
-            if missing_columns:
-                critical_issues.append(
-                    "metadata.csv is missing required column(s): "
-                    + ", ".join(missing_columns)
-                )
-            return list(reader)
-    except (OSError, UnicodeDecodeError, csv.Error) as exc:
-        critical_issues.append(f"Could not read metadata.csv: {exc}")
-        return []
-
-
-def scan_label_folders(dataset_dir):
-    image_paths = set()
-    image_counts = Counter({label: 0 for label in EXPECTED_LABELS})
-    missing_label_folders = []
-
-    for label in EXPECTED_LABELS:
-        label_dir = dataset_dir / label
-        if not label_dir.is_dir():
-            missing_label_folders.append(label)
-            continue
-
-        for image_path in sorted(label_dir.rglob("*")):
-            if not image_path.is_file() or image_path.suffix.lower() not in IMAGE_EXTENSIONS:
-                continue
-            relative_path = image_path.relative_to(dataset_dir).as_posix()
-            image_paths.add(relative_path)
-            image_counts[label] += 1
-
-    return image_paths, image_counts, missing_label_folders
-
-
-def validate_relative_path(relative_path_text):
-    if not relative_path_text:
-        return False, "missing relative_path"
-
-    relative_path = Path(relative_path_text)
-    if relative_path.is_absolute() or relative_path.drive:
-        return False, f"absolute path is not allowed: {relative_path_text}"
-    if ".." in relative_path.parts:
-        return False, f"path contains '..': {relative_path_text}"
-
-    return True, ""
-
-
-def path_stays_in_label_folder(relative_path, label):
-    parts = relative_path.parts
-    return bool(parts) and parts[0] == label
-
-
-def detect_imbalance(image_counts):
-    counts = [image_counts[label] for label in EXPECTED_LABELS]
-    if any(count == 0 for count in counts):
-        return None
-
-    mean_count = sum(counts) / len(counts)
-    if mean_count == 0:
-        return None
-
-    imbalanced = [
-        f"{label}={image_counts[label]}"
-        for label in EXPECTED_LABELS
-        if abs(image_counts[label] - mean_count) / mean_count > IMBALANCE_THRESHOLD
-    ]
-    if not imbalanced:
-        return None
-
-    return (
-        "Label counts differ by more than 20% from the mean "
-        f"({mean_count:.2f}): " + ", ".join(imbalanced)
-    )
-
-
-def format_row_issue(row_number, value):
-    return f"row {row_number}: {value}"
-
-
-def print_report(report):
-    is_valid = not report["critical_issues"]
-    exit_code = 0 if is_valid else 1
-
-    print("Dataset Inspection Report")
-    print(f"Dataset directory: {report['dataset_dir']}")
-    print(f"Metadata: {report['metadata_path']}")
-    print()
-    print("Summary")
-    print(f"Total metadata rows: {report['total_metadata_rows']}")
-    print(f"Total image files: {report['total_image_files']}")
-    print(f"Missing files from metadata: {len(report['missing_metadata_files'])}")
-    print(f"Images missing from metadata: {len(report['orphan_images'])}")
-    print()
-    print("Images per label")
-    for label in EXPECTED_LABELS:
-        print(f"{label}: {report['image_counts'][label]}")
-    print()
-    print("Metadata rows per label")
-    for label in EXPECTED_LABELS:
-        print(f"{label}: {report['label_counts'][label]}")
-    print()
-    print("Images per model")
-    if report["model_counts"]:
-        for model_name, count in sorted(report["model_counts"].items()):
-            print(f"{model_name}: {count}")
-    else:
-        print("None")
-    print()
-    print("Warnings")
-    print_items(report["warnings"])
-    print()
-    print("Critical Issues")
-    print_items(report["critical_issues"])
-    print()
-    print("Result")
-    print("VALID" if is_valid else "INVALID")
-    print(f"Exit code: {exit_code}")
-
-
-def print_items(items):
-    if not items:
-        print("None")
-        return
-
-    for item in items:
-        print(f"- {item}")
+    """Print a report and return the list of errors."""
+    errors, rows = find_errors(Path(dataset_dir))
+    print(f"[Inspect] {dataset_dir}: {len(rows)} images of {len({r['model_name'] for r in rows})} cars")
+    for count in (4, 8, 16):
+        labels = Counter(row.get(f"label_{count}") for row in rows)
+        print(f"  {count} classes: {min(labels.values(), default=0)}-{max(labels.values(), default=0)} images per class")
+    for error in errors[:MAX_PRINTED_ERRORS]:
+        print(f"  [Error] {error}")
+    if len(errors) > MAX_PRINTED_ERRORS:
+        print(f"  ... and {len(errors) - MAX_PRINTED_ERRORS} more errors")
+    print("  INVALID" if errors else "  VALID")
+    return errors
 
 
 def main():
-    args = parse_args()
-    report = inspect_dataset(args.dataset_dir)
-    print_report(report)
-    return 0 if not report["critical_issues"] else 1
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset-dir", type=Path, required=True)
+    return 1 if inspect_dataset(parser.parse_args().dataset_dir) else 0
 
 
 if __name__ == "__main__":

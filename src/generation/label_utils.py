@@ -1,29 +1,16 @@
-from pathlib import Path
+"""Orientation classes: 4, 8 or 16 equal sectors, centred on the main directions."""
+
+CLASS_NAMES = {
+    4: ("leaving", "moving_left", "approaching", "moving_right"),
+    8: (
+        "leaving", "leaving_left", "moving_left", "approaching_left",
+        "approaching", "approaching_right", "moving_right", "leaving_right",
+    ),
+    16: tuple(f"yaw_{index * 22.5:05.1f}" for index in range(16)),
+}
 
 
-LABELS = (
-    "approaching",
-    "leaving",
-    "moving_left",
-    "moving_right",
-)
-
-
-def yaw_to_label(yaw_deg: float) -> str:
-    """Map a Z-axis yaw angle in degrees to an orientation class label."""
-    yaw = yaw_deg % 360
-
-    if yaw >= 315 or yaw < 45:
-        return "leaving"
-    if yaw < 135:
-        return "moving_left"
-    if yaw < 225:
-        return "approaching"
-    return "moving_right"
-
-
-def ensure_label_folders(output_dir):
-    """Create the fixed class-label folders used by this dataset."""
-    output_path = Path(output_dir)
-    for label in LABELS:
-        (output_path / label).mkdir(parents=True, exist_ok=True)
+def yaw_to_label(yaw_deg, class_count=4):
+    """Map a yaw angle in degrees to the name of its orientation class."""
+    sector = 360 / class_count
+    return CLASS_NAMES[class_count][int((yaw_deg + sector / 2) // sector) % class_count]

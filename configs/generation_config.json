@@ -1,17 +1,21 @@
 {
-  "angle_step": 10,
+  "seed": 42,
+  "angle_bins": 32,
+  "images_per_bin": 2,
   "image_size": 512,
   "render_samples": 64,
-  "target_model_size": 3.0,
-  "front_rear_camera_height": 1.15,
-  "front_rear_camera_target_z": 0.8,
-  "side_camera_height": 1.15,
-  "side_camera_target_z": 0.8,
-  "camera_lens": 50,
-  "front_rear_margin": 1.1,
-  "side_margin": 1.15,
-  "light_location": [0, -4, 6],
-  "light_energy": 600,
-  "light_size": 5,
-  "background_color": [1.0, 1.0, 1.0]
+  "frame_fill": 0.8,
+  "ambient_strength": 0.35,
+
+  "camera_distance_m": 12.0,
+  "camera_height_m": 1.5,
+  "camera_target_z_m": 0.7,
+  "camera_distance_range_m": [6.0, 40.0],
+  "camera_height_range_m": [0.5, 3.0],
+
+  "light_azimuth_deg": 30.0,
+  "light_elevation_deg": 50.0,
+  "light_strength": 2.0,
+  "light_elevation_range_deg": [20.0, 75.0],
+  "light_strength_range": [1.0, 3.0]
 }

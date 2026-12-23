@@ -2,44 +2,43 @@
 
 This project generates a clean synthetic image dataset in Blender for vehicle orientation classification from a single image.
 
-The current scope includes deterministic dataset generation, dataset inspection, and a v0.1 sanity-check PyTorch training pipeline. It does not implement domain randomization, randomized backgrounds, randomized lighting, randomized cameras, texture randomization, blur, noise, or complex scene variation.
+The generator renders several dataset sets that differ in one effect at a time (light, camera, ground shadow, or everything together), so the effect of each can be measured. The training pipeline below is still the v0.1 sanity check and works with the first dataset (`generated_dataset/`); it will be adapted to the new sets.
 
 ## Project Structure
 
 ```text
 vehicle_orientation_project/
-|-- assets/
-|   `-- models/
+|-- run.py                       common starter: normalize, data, pause, resume, status
 |-- configs/
-|   `-- generation_config.json
-|-- generated_dataset/
-|   |-- approaching/
-|   |-- leaving/
-|   |-- moving_left/
-|   |-- moving_right/
-|   `-- metadata.csv
-|-- splits/
-|-- training_runs/
-|-- docs/
+|   |-- paths.json               Blender and data folder of this computer
+|   |-- generation_config.json   settings shared by every set
+|   |-- normalization_config.json
+|   `-- sets/                    one file per set: which modules are switched on
+|-- assets/
+|   |-- models/                  downloaded vehicle models (not in the repository)
+|   `-- models_normalized/       written by "run.py normalize" (not in the repository)
 |-- src/
 |   |-- generation/
-|   |   |-- generate_dataset.py
-|   |   |-- blender_scene.py
-|   |   |-- model_utils.py
-|   |   |-- label_utils.py
-|   |   `-- metadata_writer.py
+|   |   |-- normalize_models.py  same size, direction and position for every car
+|   |   |-- generate_all.py      renders and inspects every set
+|   |   |-- generate_dataset.py  renders one set, car by car
+|   |   |-- camera.py            module: random distance and height
+|   |   |-- light.py             module: random sun
+|   |   |-- shadow.py            module: ground shadow
+|   |   |-- blender_scene.py     empty scene and render settings
+|   |   |-- model_files.py       finds the model files
+|   |   |-- model_utils.py       imports, checks and turns a car
+|   |   |-- sampling.py          reproducible random values
+|   |   |-- label_utils.py       yaw angle to class name
+|   |   |-- metadata_writer.py
+|   |   `-- config.py            loads and checks the configs
 |   |-- dataset_tools/
 |   |   `-- inspect_dataset.py
-|   |-- training/
-|   |   |-- split_dataset.py
-|   |   |-- dataset.py
-|   |   |-- model.py
-|   |   |-- train.py
-|   |   |-- evaluate.py
-|   |   `-- compare_models.py
+|   |-- training/                v0.1 training pipeline
 |   `-- project_tools/
-|       |-- generate_plots.py
-|       `-- project_clean.py
+|-- tests/
+|-- generated_dataset/, splits/, training_runs/   v0.1 data and results
+|-- docs/
 |-- requirements.txt
 `-- README.md
 ```
@@ -53,8 +52,8 @@ assets/models/
 ```
 
 The vehicle models are not part of the repository, because the BlenderKit terms
-do not allow sharing the raw files. The rendered images are not committed either;
-`generated_dataset/metadata.csv` lists them. Keep a backup of both folders.
+do not allow sharing the raw files. The rendered images are not committed either.
+Keep a backup of both.
 
 Supported formats are:
 
@@ -63,70 +62,86 @@ Supported formats are:
 - `.fbx`
 - `.obj`
 
-Models should be pre-oriented so the front of the vehicle points along Blender `+Y` at yaw `0` degrees.
+## Generating the Data
 
-## Running the Generator
+Set the Blender program and the data folder in `configs/paths.json`. The sets are rendered with Blender 5.2 LTS; do not change the version between sets.
 
-Run the script with Blender in background mode:
-You can generate a test set to see each model is loaded correctly:
-```bash 
-blender --background --python src/generation/generate_dataset.py -- --models-dir assets/models --output-dir generated_dataset_test --angle-step 90 --image-size 256 --render-samples 16
-```
-Or to generate the full dataset
-```bash
-blender --background --python src/generation/generate_dataset.py -- --models-dir assets/models --output-dir generated_dataset --angle-step 10 --image-size 512 --render-samples 64
-```
-
-You can also provide a JSON config:
+First normalize the new models:
 
 ```bash
-blender --background --python src/generation/generate_dataset.py -- --config configs/generation_config.json --models-dir assets/models --output-dir generated_dataset
+python run.py normalize
 ```
 
-Explicit command-line values override config values for `angle-step`, `image-size`, and `render-samples`.
+This makes every car 4.5 m long, centred and standing on the ground, with its front along Blender `+Y`. The script cannot tell the front from the rear, so check the images in `assets/models_normalized/_checks/`: `*_rear.png` must show the rear of the car, and `*_side.png` a car facing left. If a car is reversed, add its name to `reversed_models` in `configs/normalization_config.json` and run `python run.py normalize --models audi_a7 --overwrite`.
 
-Relative paths are resolved from the project root, so `--output-dir generated_dataset` writes into this project's `generated_dataset/` folder even if Blender is started from another working directory.
+Then render every set:
+
+```bash
+python run.py data
+```
+
+A small trial with two cars and two sets, in a separate folder:
+
+```bash
+python run.py data --models audi_a7 volvo_s90 --sets clean shadow --data-dir E:/JRM-O_trial
+```
+
+From another terminal the run can be paused, continued and followed. The car being rendered is always finished first:
+
+```bash
+python run.py pause
+python run.py resume
+python run.py status
+```
+
+After a crash or power cut `resume` works too: finished cars are kept, the interrupted one is rendered again.
+
+A set can only be continued with the same settings and Blender version. After changing the generator code, use a new data folder, because the finished cars would not be rendered again.
+
+## Dataset Sets
+
+| Set | Rendered | Difference from `clean` |
+|---|---|---|
+| `clean` | yes | - |
+| `light` | yes | random direction, strength and colour of the sun |
+| `camera` | yes | random distance (6-40 m) and height (0.5-3 m) |
+| `shadow` | yes | the same lights as in `light`, plus the shadow of the car on the ground |
+| `full` | yes | light, camera and shadow together, plus the three effects below |
+| `background` | uses `clean` | random photo behind the car |
+| `degradation` | uses `clean` | noise, blur, JPEG, low resolution |
+| `occlusion` | uses `clean` | covered or cut-off parts |
+
+The last three effects (`load_modules`) are applied when the images are loaded for training; they are not implemented yet.
+
+Every set has the same cars and angles: 32 angle bins, 2 random angles in each, 64 images per car. A random value depends only on the seed, the car, the image index and the module, so any set can be rendered again identically, and new cars do not change the old ones.
+
+The images are RGBA with a transparent background. The lens is chosen so that the longer side of the car fills 80% of the image, therefore the lens and the size in the image carry no information about the angle.
+
+A set is written to `<data_dir>/datasets/<set>/`: `images/<car>/<car>_<index>.png`, `metadata/<car>.csv` (exists only for finished cars), `metadata.csv` (the whole set) and `config.json` (the settings it was made with).
 
 ## Orientation Labels
 
-The script rotates each model around Blender's vertical Z axis. This is yaw rotation.
+Yaw is the rotation of the car around the vertical axis: `0` = seen from behind, `90` = facing left, `180` = facing the camera, `270` = facing right. The metadata has the exact angle and three labels. The classes are equal sectors centred on the main directions:
 
-Yaw angles are mapped to labels as follows:
-
-- `315 <= yaw < 360` or `0 <= yaw < 45`: `leaving`
-- `45 <= yaw < 135`: `moving_left`
-- `135 <= yaw < 225`: `approaching`
-- `225 <= yaw < 315`: `moving_right`
-
-The generated dataset is intended for a later CNN classifier that predicts vehicle orientation from a single rendered image.
-
-## Deterministic Scene
-
-Every render uses the same simple scene:
-
-- Camera lens: `50 mm`
-- Front/rear auto-framing: height `1.15`, target z `0.8`, margin `1.10`
-- Side auto-framing: height `1.15`, target z `0.8`, margin `1.15`
-- One area light at `(0, -4, 6)`
-- Plain dark grey background, RGB (63, 63, 63) (`background_color` in the config currently has no effect)
-- Square PNG output
-
-The generator uses deterministic auto-framing based on the rotated model's projected bounding box. Front and rear renders use a tighter margin so the vehicle appears larger. Side renders use a slightly wider margin to reduce horizontal clipping. No random camera placement or automatic cropping is used.
-
-The inputs that change are the 3D model and the yaw angle. The camera distance follows from auto-framing, and the framing margin depends on the class.
+- `label_4`: `leaving`, `moving_left`, `approaching`, `moving_right`
+- `label_8`: the same, plus `leaving_left`, `approaching_left`, `approaching_right`, `leaving_right`
+- `label_16`: `yaw_000.0`, `yaw_022.5`, ... `yaw_337.5`
 
 ## Dataset Inspection
 
-After generating a dataset, inspect it before using it for training:
+`run.py data` inspects every finished set. It can also be started alone:
 
 ```bash
-python src/dataset_tools/inspect_dataset.py --dataset-dir generated_dataset
+python src/dataset_tools/inspect_dataset.py --dataset-dir E:/JRM-O_data/datasets/clean
 ```
 
-The inspector checks metadata/image consistency, class folders, label counts,
-model counts, missing images, orphan images, invalid labels, unsafe paths, and
-simple class imbalance. It exits with code `0` for valid datasets or warnings
-only, and code `1` for critical validation issues.
+It checks that every image exists and opens, that the car is where the metadata says, that angles and labels are correct, that the classes are equally large, and that there are no repeated or unlisted images. The exit code is `1` if anything is wrong.
+
+## Tests
+
+```bash
+python -m pytest
+```
 
 ## Training Pipeline v0.1
 

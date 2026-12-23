@@ -1,41 +1,36 @@
+"""Write metadata CSV files: one per car while rendering, one for the finished set."""
+
 import csv
-from pathlib import Path
+
+METADATA_COLUMNS = (
+    "relative_path", "model_name", "image_index", "yaw_deg", "label_4", "label_8", "label_16",
+    "box_left", "box_top", "box_right", "box_bottom",
+    "camera_distance_m", "camera_height_m", "camera_lens_mm",
+    "light_azimuth_deg", "light_elevation_deg", "light_strength", "light_warmth",
+)
 
 
-METADATA_COLUMNS = [
-    "filename",
-    "relative_path",
-    "label",
-    "yaw_deg",
-    "model_name",
-    "model_path",
-    "image_width",
-    "image_height",
-    "camera_location",
-    "camera_target",
-]
+def car_metadata_path(model_path, dataset_dir):
+    return dataset_dir / "metadata" / f"{model_path.stem}.csv"
 
 
-def initialize_metadata(output_dir):
-    """Create a fresh metadata.csv file with the required header."""
-    output_path = Path(output_dir)
-    output_path.mkdir(parents=True, exist_ok=True)
-    metadata_path = output_path / "metadata.csv"
+def is_finished(model_path, dataset_dir):
+    """A car is finished if its metadata exists and is newer than its model file."""
+    path = car_metadata_path(model_path, dataset_dir)
+    return path.exists() and path.stat().st_mtime > model_path.stat().st_mtime
 
-    with metadata_path.open("w", newline="", encoding="utf-8") as csv_file:
+
+def write_metadata(path, rows):
+    """Write the rows in one step, so an existing file is always complete."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    with temporary.open("w", newline="", encoding="utf-8") as csv_file:
         writer = csv.DictWriter(csv_file, fieldnames=METADATA_COLUMNS)
         writer.writeheader()
-
-    return metadata_path
-
-
-def append_metadata_row(metadata_path, row):
-    """Append one rendered-image metadata row."""
-    with Path(metadata_path).open("a", newline="", encoding="utf-8") as csv_file:
-        writer = csv.DictWriter(csv_file, fieldnames=METADATA_COLUMNS)
-        writer.writerow(row)
+        writer.writerows(rows)
+    temporary.replace(path)
 
 
-def format_vector(values):
-    """Format vector-like values consistently for CSV output."""
-    return "(" + ", ".join(f"{float(value):.6g}" for value in values) + ")"
+def read_metadata(path):
+    with path.open("r", newline="", encoding="utf-8") as csv_file:
+        return list(csv.DictReader(csv_file))
