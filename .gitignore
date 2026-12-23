@@ -11,6 +11,10 @@ __pycache__/
 
 # Generated datasets and render outputs
 *_dataset_test/
+generated_dataset*/*/*.png
+
+# Vehicle models: the BlenderKit terms do not allow sharing the raw files
+assets/models/*
 
 # Common local environment files
 .venv/

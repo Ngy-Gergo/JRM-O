@@ -18,13 +18,29 @@ vehicle_orientation_project/
 |   |-- moving_left/
 |   |-- moving_right/
 |   `-- metadata.csv
+|-- splits/
+|-- training_runs/
+|-- docs/
 |-- src/
-|   `-- generation/
-|       |-- generate_dataset.py
-|       |-- blender_scene.py
-|       |-- model_utils.py
-|       |-- label_utils.py
-|       `-- metadata_writer.py
+|   |-- generation/
+|   |   |-- generate_dataset.py
+|   |   |-- blender_scene.py
+|   |   |-- model_utils.py
+|   |   |-- label_utils.py
+|   |   `-- metadata_writer.py
+|   |-- dataset_tools/
+|   |   `-- inspect_dataset.py
+|   |-- training/
+|   |   |-- split_dataset.py
+|   |   |-- dataset.py
+|   |   |-- model.py
+|   |   |-- train.py
+|   |   |-- evaluate.py
+|   |   `-- compare_models.py
+|   `-- project_tools/
+|       |-- generate_plots.py
+|       `-- project_clean.py
+|-- requirements.txt
 `-- README.md
 ```
 
@@ -35,6 +51,10 @@ Place vehicle models in:
 ```text
 assets/models/
 ```
+
+The vehicle models are not part of the repository, because the BlenderKit terms
+do not allow sharing the raw files. The rendered images are not committed either;
+`generated_dataset/metadata.csv` lists them. Keep a backup of both folders.
 
 Supported formats are:
 
@@ -50,7 +70,7 @@ Models should be pre-oriented so the front of the vehicle points along Blender `
 Run the script with Blender in background mode:
 You can generate a test set to see each model is loaded correctly:
 ```bash 
-blender --background --python .\src\generation\generate_dataset.py -- --models-dir .\assets\models --output-dir .\generated_dataset_test --angle-step 90 --image-size 256 --render-samples 16
+blender --background --python src/generation/generate_dataset.py -- --models-dir assets/models --output-dir generated_dataset_test --angle-step 90 --image-size 256 --render-samples 16
 ```
 Or to generate the full dataset
 ```bash
@@ -74,9 +94,9 @@ The script rotates each model around Blender's vertical Z axis. This is yaw rota
 Yaw angles are mapped to labels as follows:
 
 - `315 <= yaw < 360` or `0 <= yaw < 45`: `leaving`
-- `45 <= yaw < 135`: `moving_right`
+- `45 <= yaw < 135`: `moving_left`
 - `135 <= yaw < 225`: `approaching`
-- `225 <= yaw < 315`: `moving_left`
+- `225 <= yaw < 315`: `moving_right`
 
 The generated dataset is intended for a later CNN classifier that predicts vehicle orientation from a single rendered image.
 
@@ -88,12 +108,12 @@ Every render uses the same simple scene:
 - Front/rear auto-framing: height `1.15`, target z `0.8`, margin `1.10`
 - Side auto-framing: height `1.15`, target z `0.8`, margin `1.15`
 - One area light at `(0, -4, 6)`
-- Plain white background
+- Plain dark grey background, RGB (63, 63, 63) (`background_color` in the config currently has no effect)
 - Square PNG output
 
 The generator uses deterministic auto-framing based on the rotated model's projected bounding box. Front and rear renders use a tighter margin so the vehicle appears larger. Side renders use a slightly wider margin to reduce horizontal clipping. No random camera placement or automatic cropping is used.
 
-The only changing variables are the 3D model and the yaw angle.
+The inputs that change are the 3D model and the yaw angle. The camera distance follows from auto-framing, and the framing margin depends on the class.
 
 ## Dataset Inspection
 
@@ -190,5 +210,7 @@ Remove generated project artifacts with:
 python src/project_tools/project_clean.py
 ```
 
-The cleanup utility only removes generated artifacts. It never removes source
+The cleanup utility only removes generated artifacts, but these include the
+dataset, the splits and all trained runs. The images are not in Git, so back
+them up before running it. It never removes source
 code, configs, README, requirements, Git data, or model assets.
