@@ -8,8 +8,8 @@
     "per_class_accuracy": {
       "approaching": 0.9714285714285714,
       "leaving": 0.9714285714285714,
-      "moving_left": 1.0,
-      "moving_right": 1.0
+      "moving_right": 1.0,
+      "moving_left": 1.0
     }
   },
   {
@@ -21,8 +21,8 @@
     "per_class_accuracy": {
       "approaching": 0.8857142857142857,
       "leaving": 0.8857142857142857,
-      "moving_left": 0.8571428571428571,
-      "moving_right": 1.0
+      "moving_right": 0.8571428571428571,
+      "moving_left": 1.0
     }
   },
   {
@@ -34,8 +34,8 @@
     "per_class_accuracy": {
       "approaching": 0.9714285714285714,
       "leaving": 0.9714285714285714,
-      "moving_left": 0.9142857142857143,
-      "moving_right": 1.0
+      "moving_right": 0.9142857142857143,
+      "moving_left": 1.0
     }
   },
   {
@@ -47,8 +47,8 @@
     "per_class_accuracy": {
       "approaching": 0.9714285714285714,
       "leaving": 1.0,
-      "moving_left": 1.0,
-      "moving_right": 1.0
+      "moving_right": 1.0,
+      "moving_left": 1.0
     }
   }
 ]

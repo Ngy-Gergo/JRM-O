@@ -5,14 +5,14 @@
   "per_class_accuracy": {
     "approaching": 0.8857142857142857,
     "leaving": 0.8857142857142857,
-    "moving_left": 0.8571428571428571,
-    "moving_right": 1.0
+    "moving_right": 0.8571428571428571,
+    "moving_left": 1.0
   },
   "labels": [
     "approaching",
     "leaving",
-    "moving_left",
-    "moving_right"
+    "moving_right",
+    "moving_left"
   ],
   "confusion_matrix": [
     [

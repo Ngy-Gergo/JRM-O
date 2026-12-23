@@ -16,10 +16,10 @@ def yaw_to_label(yaw_deg: float) -> str:
     if yaw >= 315 or yaw < 45:
         return "leaving"
     if yaw < 135:
-        return "moving_right"
+        return "moving_left"
     if yaw < 225:
         return "approaching"
-    return "moving_left"
+    return "moving_right"
 
 
 def ensure_label_folders(output_dir):

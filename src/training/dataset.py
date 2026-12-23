@@ -8,8 +8,8 @@ from torch.utils.data import Dataset
 LABEL_TO_INDEX = {
     "approaching": 0,
     "leaving": 1,
-    "moving_left": 2,
-    "moving_right": 3,
+    "moving_right": 2,
+    "moving_left": 3,
 }
 INDEX_TO_LABEL = {index: label for label, index in LABEL_TO_INDEX.items()}
 

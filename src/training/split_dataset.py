@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 
-LABELS = ("approaching", "leaving", "moving_left", "moving_right")
+LABELS = ("approaching", "leaving", "moving_right", "moving_left")
 OUTPUT_COLUMNS = ("relative_path", "label", "model_name", "yaw_deg")
 
 
