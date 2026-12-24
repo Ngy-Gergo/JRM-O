@@ -8,7 +8,7 @@ The generator renders several dataset sets that differ in one effect at a time (
 
 ```text
 vehicle_orientation_project/
-|-- run.py                       common starter: normalize, data, pause, resume, status
+|-- run.py                       common starter: normalize, data, train, test, pause, resume, status
 |-- configs/
 |   |-- paths.json               Blender and data folder of this computer
 |   |-- generation_config.json   settings shared by every set
@@ -16,6 +16,7 @@ vehicle_orientation_project/
 |   |-- vehicle_models.csv       type, author and licence of every car
 |   |-- backgrounds.json         list of the background panoramas
 |   |-- folds.csv                part of every car in each of the 5 folds
+|   |-- experiments.json         list of all trainings
 |   `-- sets/                    one file per set: which modules are switched on
 |-- assets/
 |   |-- models/                  downloaded vehicle models (not in the repository)
@@ -51,6 +52,9 @@ vehicle_orientation_project/
 |   |   |-- train.py             trains one network on one set and fold
 |   |   |-- evaluate.py          tests a trained network, saves every prediction
 |   |   |-- metrics.py           calculates the results from the predictions
+|   |   |-- experiments.py       reads the list of trainings, chooses the learning rates
+|   |   |-- train_all.py         trains every network of the list
+|   |   |-- evaluate_all.py      tests every trained network
 |   |   `-- compare_models.py    v0.1
 |   `-- project_tools/
 |-- tests/
@@ -222,6 +226,19 @@ python src/training/evaluate.py --run-dir <data_dir>/training_runs/<run> --set f
 ```
 
 The network gets the test cars of its fold, without occlusion and degradation. Two files are written into the folder of the run: the prediction of every image (`test_full_best.csv`: car, exact yaw, true and predicted class, probability of every class) and the metrics calculated from them (`test_full_best.json`). The main metric is the balanced accuracy, the average of the accuracies of the classes; the others are macro precision and F1, the confusion matrix, and the median angle error between the exact yaw and the middle of the predicted class.
+
+## All Trainings
+
+```bash
+python run.py train --epochs 32
+python run.py test --epochs 32
+```
+
+`configs/experiments.json` lists the trainings in blocks, the most important first. A block contains every combination of its settings. The first block trains every network with three learning rates on fold 0; the later blocks use the one with the best validation result. `run.py test` then tests every chosen network on the `clean` and the `full` set. The second round is the same with `--epochs 64`; the two rounds do not touch each other's results. Three trainings run at the same time, each with 4 image loading processes; this was the fastest on an RTX 4080 with an 8-core processor (`--parallel`, `--workers`).
+
+`run.py pause`, `resume` and `status` work as for the rendering: running trainings are always finished first, finished ones are skipped, and an interrupted one is started again. A failed training is tried once more, then the others continue; its messages are in `<data_dir>/training_runs/logs`. If `run.py` was stopped by force, check that no `train.py` is still running before `resume`.
+
+Two blocks need special options of `train.py`: `--train-cars 15` uses only some of the training cars, and `--image-split` puts the same cars in every part, to show how much too good the results of such a split are.
 
 ## First Version (v0.1)
 

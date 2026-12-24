@@ -1,0 +1,38 @@
+[
+  {
+    "name": "learning rates", "set": ["full"], "classes": [4], "fold": [0], "learning_rate": [3e-5, 1e-4, 3e-4],
+    "network": ["resnet18", "mobilenet_v3_small", "efficientnet_b0", "densenet121", "resnet50", "convnext_tiny", "swin_t"]
+  },
+  {
+    "name": "networks", "set": ["full"], "classes": [4], "fold": [0, 1, 2, 3, 4],
+    "network": ["resnet18", "mobilenet_v3_small", "efficientnet_b0", "densenet121", "resnet50", "convnext_tiny", "swin_t"]
+  },
+  {
+    "name": "16 classes", "set": ["full"], "classes": [16], "fold": [0],
+    "network": ["resnet18", "mobilenet_v3_small", "efficientnet_b0", "densenet121", "resnet50", "convnext_tiny", "swin_t"]
+  },
+  {
+    "name": "16 classes, all folds", "set": ["full"], "classes": [16], "fold": [1, 2, 3, 4],
+    "network": ["resnet18", "resnet50"]
+  },
+  {
+    "name": "clean set", "set": ["clean"], "classes": [4], "fold": [0],
+    "network": ["resnet18", "mobilenet_v3_small", "efficientnet_b0", "densenet121", "resnet50", "convnext_tiny", "swin_t"]
+  },
+  {
+    "name": "effects", "classes": [4], "fold": [0, 1, 2, 3, 4], "network": ["resnet18"],
+    "set": ["clean", "background", "light", "camera", "shadow", "degradation", "occlusion", "full"]
+  },
+  {
+    "name": "8 classes", "set": ["full"], "classes": [8], "fold": [0],
+    "network": ["resnet18", "mobilenet_v3_small", "efficientnet_b0", "densenet121", "resnet50", "convnext_tiny", "swin_t"]
+  },
+  {
+    "name": "image split", "set": ["full"], "classes": [4], "image_split": [true], "seed": [1, 2, 3, 4, 5],
+    "network": ["resnet18"]
+  },
+  {
+    "name": "number of cars", "set": ["full"], "classes": [4], "fold": [0, 1, 2, 3, 4], "train_cars": [15, 30],
+    "network": ["resnet18"]
+  }
+]

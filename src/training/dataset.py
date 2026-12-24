@@ -19,14 +19,37 @@ FOLDS_FILE = PROJECT_ROOT / "configs/folds.csv"
 IMAGENET_MEAN, IMAGENET_STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 
 
+def read_folds():
+    with FOLDS_FILE.open("r", newline="", encoding="utf-8") as csv_file:
+        return list(csv.DictReader(csv_file))
+
+
 def cars_of_part(fold, part):
     """Return the names of the cars in one part of a fold."""
-    with FOLDS_FILE.open("r", newline="", encoding="utf-8") as csv_file:
-        return [row["model_name"] for row in csv.DictReader(csv_file) if row[f"fold_{fold}"] == part]
+    return [row["model_name"] for row in read_folds() if row[f"fold_{fold}"] == part]
+
+
+def some_cars(cars, count, fold):
+    """Return a random part of the cars; a smaller selection is always inside the larger one."""
+    if count > len(cars):
+        raise ValueError(f"Fold {fold} has only {len(cars)} training cars")
+    cars = sorted(cars)
+    random.Random(f"{fold}/cars").shuffle(cars)
+    return cars[:count]
+
+
+def image_part(car, image_index, seed):
+    """Split the 64 images of a car as 45 / 6 / 13, the ratio of the folds.
+
+    Wrong on purpose: every car is in all parts. It shows how much too good such a result is.
+    """
+    order = list(range(64))
+    random.Random(f"{seed}/{car}").shuffle(order)
+    return "train" if order[image_index] < 45 else "val" if order[image_index] < 51 else "test"
 
 
 class OrientationDataset(Dataset):
-    def __init__(self, set_name, cars, part, class_count, data_dir=DATA_DIR):
+    def __init__(self, set_name, cars, part, class_count, data_dir=DATA_DIR, image_split_seed=None):
         config = load_set_config(set_name)
         self.dataset_dir = data_dir / "datasets" / config.get("images_from", set_name)
         self.load_modules = config["load_modules"]
@@ -37,6 +60,11 @@ class OrientationDataset(Dataset):
         missing = set(cars) - {row["model_name"] for row in self.rows}
         if missing or not cars:
             raise ValueError(f"{self.dataset_dir}: no images of {sorted(missing) or 'any car'}")
+        if image_split_seed is not None:
+            self.rows = [
+                row for row in self.rows
+                if image_part(row["model_name"], int(row["image_index"]), image_split_seed) == part
+            ]
         self.classes = [CLASS_NAMES[class_count].index(row[f"label_{class_count}"]) for row in self.rows]
 
     def __len__(self):

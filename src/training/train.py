@@ -26,7 +26,8 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.generation.config import SETS_DIR  # noqa: E402
 from src.generation.label_utils import CLASS_NAMES  # noqa: E402
-from src.training.dataset import DATA_DIR, OrientationDataset, cars_of_part, fixed_batches, train_batches  # noqa: E402
+from src.training.dataset import DATA_DIR, OrientationDataset, cars_of_part, fixed_batches  # noqa: E402
+from src.training.dataset import read_folds, some_cars, train_batches  # noqa: E402
 from src.training.network import NETWORK_WEIGHTS, create_network, predict  # noqa: E402
 
 BATCH_SIZE = 16
@@ -62,8 +63,11 @@ def train_epoch(network, batches, optimizer, scheduler, device):
 
 
 def run_name(args):
+    split = "imagesplit" if args.image_split else f"fold{args.fold}"
+    if args.train_cars:
+        split += f"_{args.train_cars}cars"
     return (
-        f"{args.set}_{args.classes}classes_{args.network}_fold{args.fold}"
+        f"{args.set}_{args.classes}classes_{args.network}_{split}"
         f"_lr{args.learning_rate:g}_{args.epochs}epochs_patience{args.patience}_seed{args.seed}"
     )
 
@@ -75,28 +79,39 @@ def save_network(path, network, epoch):
     temporary.replace(path)
 
 
+def select_cars(args):
+    """Return the cars of the train, val and test part."""
+    if args.image_split:
+        return dict.fromkeys(("train", "val", "test"), [row["model_name"] for row in read_folds()])
+    cars = {part: cars_of_part(args.fold, part) for part in ("train", "val", "test")}
+    if args.train_cars:
+        cars["train"] = some_cars(cars["train"], args.train_cars, args.fold)
+    return cars
+
+
 def train(args, run_dir):
     """Train the network; write the settings, the results of every epoch and the last and best network."""
     torch.manual_seed(args.seed)
     torch.backends.cudnn.deterministic = True
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    cars = {part: cars_of_part(args.fold, part) for part in ("train", "val", "test")}
+    cars = select_cars(args)
+    image_split_seed = args.seed if args.image_split else None
     settings = {
-        "set": args.set, "fold": args.fold, "network": args.network, "weights": NETWORK_WEIGHTS[args.network],
+        "set": args.set, "fold": args.fold, "image_split_seed": image_split_seed,
+        "network": args.network, "weights": NETWORK_WEIGHTS[args.network],
         "class_names": CLASS_NAMES[args.classes], "learning_rate": args.learning_rate, "max_epochs": args.epochs,
         "patience": args.patience, "batch_size": BATCH_SIZE, "warmup_epochs": WARMUP_EPOCHS,
         "weight_decay": WEIGHT_DECAY, "seed": args.seed, "torch": torch.__version__, "cars": cars,
     }
     (run_dir / "config.json").write_text(json.dumps(settings, indent=2), encoding="utf-8")
 
-    batches = train_batches(
-        OrientationDataset(args.set, cars["train"], "train", args.classes, args.data_dir),
-        BATCH_SIZE, args.seed, args.workers,
+    train_images, val_images = (
+        OrientationDataset(args.set, cars[part], part, args.classes, args.data_dir, image_split_seed)
+        for part in ("train", "val")
     )
-    val_batches = fixed_batches(
-        OrientationDataset(args.set, cars["val"], "val", args.classes, args.data_dir), BATCH_SIZE
-    )
+    batches = train_batches(train_images, BATCH_SIZE, args.seed, args.workers)
+    val_batches = fixed_batches(val_images, BATCH_SIZE)
     network = create_network(args.network, args.classes).to(device)
     optimizer = torch.optim.AdamW(network.parameters(), args.learning_rate, weight_decay=WEIGHT_DECAY)
     scheduler = torch.optim.lr_scheduler.LambdaLR(
@@ -136,10 +151,13 @@ def train(args, run_dir):
     save_network(run_dir / "last.pt", network, epoch)
 
 
-def main():
+def parse_args(arguments=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--set", required=True, choices=sorted(path.stem for path in SETS_DIR.glob("*.json")))
-    parser.add_argument("--fold", required=True, type=int, choices=range(5))
+    split = parser.add_mutually_exclusive_group(required=True)
+    split.add_argument("--fold", type=int, choices=range(5))
+    split.add_argument("--image-split", action="store_true", help="Same cars in every part, to show the leakage")
+    parser.add_argument("--train-cars", type=int, help="Use only this many of the training cars")
     parser.add_argument("--network", required=True, choices=NETWORK_WEIGHTS)
     parser.add_argument("--classes", required=True, type=int, choices=CLASS_NAMES)
     parser.add_argument("--learning-rate", required=True, type=float)
@@ -149,8 +167,14 @@ def main():
     parser.add_argument("--workers", type=int, default=8, help="Processes that load the training images")
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
     parser.add_argument("--output-dir", type=Path, default=DATA_DIR / "training_runs", help="Folder of all runs")
-    args = parser.parse_args()
+    args = parser.parse_args(arguments)
+    if args.image_split and args.train_cars:
+        parser.error("--train-cars needs a fold")
+    return args
 
+
+def main():
+    args = parse_args()
     run_dir = args.output_dir / run_name(args)
     if run_dir.exists():
         sys.exit(f"[Error] {run_dir} already exists. Finished runs are never overwritten.")

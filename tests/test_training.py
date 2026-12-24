@@ -218,6 +218,47 @@ def test_training_gets_the_right_images_epochs_and_learning_rates(run, monkeypat
     assert rates == pytest.approx([0.001 * 5 / 8, 0.001, 0])
 
 
+def test_smaller_selections_are_inside_the_larger_ones():
+    cars = [f"car{number}" for number in range(45)]
+    small, large = dataset.some_cars(cars, 15, 0), dataset.some_cars(cars[::-1], 30, 0)
+    assert len(set(small)) == 15 and len(set(large)) == 30 and set(small) < set(large) < set(cars)
+    assert set(small) != set(dataset.some_cars(cars, 15, 1))
+    with pytest.raises(ValueError):
+        dataset.some_cars(cars, 46, 0)
+
+
+def test_fewer_training_cars_change_only_the_training_part():
+    arguments = ["--set", "full", "--network", "resnet18", "--classes", "4", "--learning-rate", "1", "--fold", "1"]
+    every = train.select_cars(train.parse_args(arguments))
+    fewer = train.select_cars(train.parse_args([*arguments, "--train-cars", "15"]))
+    assert len(every["train"]) == 45 and len(fewer["train"]) == 15 and set(fewer["train"]) < set(every["train"])
+    assert (fewer["val"], fewer["test"]) == (every["val"], every["test"])
+
+
+def test_image_split_has_every_car_in_every_part():
+    for car in ("car_a", "car_b"):
+        parts = [dataset.image_part(car, index, 1) for index in range(64)]
+        assert [parts.count(part) for part in ("train", "val", "test")] == [45, 6, 13]
+        assert parts != [dataset.image_part(car, index, 2) for index in range(64)]
+
+
+def test_image_split_run_never_tests_a_training_image(run, data_dir, monkeypatch):
+    arguments = ["--set", "clean", "--network", "mobilenet_v3_small", "--classes", "4", "--learning-rate", "0.001",
+                 "--epochs", "1", "--workers", "0", "--image-split", "--seed", "3", "--data-dir", str(data_dir)]
+    run_dir = data_dir / "run"
+    run_dir.mkdir()
+    loaded = []
+    monkeypatch.setattr(train, "OrientationDataset", lambda *a: loaded.append(OrientationDataset(*a)) or loaded[-1])
+    train.train(train.parse_args(arguments), run_dir)
+    evaluate.evaluate(run_dir, "clean", data_dir=data_dir)
+    with (run_dir / "test_clean_best.csv").open() as csv_file:
+        tested = {row["relative_path"] for row in csv.DictReader(csv_file)}
+    trained, validated = ({row["relative_path"] for row in images.rows} for images in loaded)
+    assert tested and trained and validated and len(tested | trained | validated) == 48
+    assert len(tested) + len(trained) + len(validated) == 48
+    assert {row["model_name"] for row in loaded[0].rows} == set(PARTS)
+
+
 def test_train_and_evaluate(run, data_dir):
     start_training, start_evaluation = run
     run_dir = start_training()

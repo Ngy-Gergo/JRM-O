@@ -1,10 +1,12 @@
 """Common starter of the project.
 
-python run.py normalize   normalize the new vehicle models
-python run.py data        render and inspect every dataset set
-python run.py pause       stop the running task after the current car (from another terminal)
-python run.py resume      continue the paused or interrupted task
-python run.py status      show the progress
+python run.py normalize           normalize the new vehicle models
+python run.py data                render and inspect every dataset set
+python run.py train --epochs 32   train every network of configs/experiments.json
+python run.py test --epochs 32    test every trained network on the cars that it has never seen
+python run.py pause               stop the running task after the current car or training (from another terminal)
+python run.py resume              continue the paused or interrupted task
+python run.py status              show the progress
 """
 
 import argparse
@@ -41,6 +43,15 @@ def parse_args(arguments):
     data.add_argument("--data-dir", type=Path, default=Path(PATHS["data_dir"]))
     data.add_argument("--config", type=Path, default=GENERATION_CONFIG)
 
+    for name in ("train", "test"):
+        command = commands.add_parser(name)
+        command.add_argument("--epochs", type=int, required=True, help="Largest number of epochs: 32 or 64")
+        command.add_argument("--data-dir", type=Path, default=Path(PATHS["data_dir"]))
+        command.add_argument("--output-dir", type=Path, default=Path(PATHS["data_dir"]) / "training_runs")
+        if name == "train":
+            command.add_argument("--parallel", type=int, default=3, help="Trainings running at the same time")
+            command.add_argument("--workers", type=int, default=4, help="Image loading processes of each training")
+
     for name in ("pause", "resume", "status"):
         commands.add_parser(name)
     return parser.parse_args(arguments)
@@ -61,7 +72,7 @@ def acquire_lock():
 
 
 def last_command():
-    """Return the arguments of the last started data task."""
+    """Return the arguments of the last started task."""
     if not LAST_COMMAND_FILE.exists():
         sys.exit("No task has been started yet.")
     return json.loads(LAST_COMMAND_FILE.read_text(encoding="utf-8"))
@@ -88,6 +99,47 @@ def run_data(args):
     return 1 if failed else 0
 
 
+def report(failed, task):
+    """Print how a training or test task ended, and return the exit code."""
+    if failed:
+        print(f"{failed} {task} FAILED. See the errors above; python run.py resume tries them again.")
+    if PAUSE_FILE.exists():
+        print("Paused. Continue with: python run.py resume")
+    elif not failed:
+        print(f"All {task} are finished.")
+    return 1 if failed else 0
+
+
+def run_train(args):
+    from src.training.train_all import train_all  # only here, because PyTorch starts slowly
+
+    failed = train_all(
+        args.epochs, args.parallel, args.workers, args.data_dir.resolve(), args.output_dir.resolve(), PAUSE_FILE
+    )
+    return report(failed, "trainings")
+
+
+def run_test(args):
+    from src.training.evaluate_all import evaluate_all
+
+    failed = evaluate_all(args.epochs, args.data_dir.resolve(), args.output_dir.resolve(), PAUSE_FILE)
+    return report(failed, "tests")
+
+
+def show_status(args):
+    if args.command == "data":
+        print_status(args.data_dir.resolve() / "datasets", args.sets, args.models)
+        return
+    from src.training.evaluate_all import missing_results
+    from src.training.train_all import print_training_status
+
+    runs_dir = args.output_dir.resolve()
+    if args.command == "train":
+        print_training_status(args.epochs, args.parallel, runs_dir)
+    else:
+        print(f"{len(missing_results(args.epochs, runs_dir))} results are still missing")
+
+
 def main():
     arguments = sys.argv[1:]
     args = parse_args(arguments)
@@ -96,11 +148,10 @@ def main():
 
     if args.command == "pause":
         PAUSE_FILE.touch()
-        print("The running task will stop after the current car.")
+        print("The running task will stop after the current car or training.")
         return 0
     if args.command == "status":
-        args = parse_args(last_command())
-        print_status(args.data_dir.resolve() / "datasets", args.sets, args.models)
+        show_status(parse_args(last_command()))
         return 0
 
     if args.command == "resume":
@@ -116,13 +167,14 @@ def main():
     with lock:
         if args.command == "normalize":
             return run_normalize(args)
-        try:
-            check_models(args.models)
-        except ValueError as error:
-            sys.exit(f"[Error] {error}")
+        if args.command == "data":
+            try:
+                check_models(args.models)
+            except ValueError as error:
+                sys.exit(f"[Error] {error}")
         PAUSE_FILE.unlink(missing_ok=True)
         LAST_COMMAND_FILE.write_text(json.dumps(arguments), encoding="utf-8")
-        return run_data(args)
+        return {"data": run_data, "train": run_train, "test": run_test}[args.command](args)
 
 
 if __name__ == "__main__":
