@@ -1,131 +1,88 @@
+"""Split the cars into 5 folds, so that no car is ever in two parts of the same fold.
+
+Every car is in the test part of exactly one fold. The types (sedan, suv, ...) come from
+configs/vehicle_models.csv and are spread evenly over the folds.
+"""
+
 import argparse
 import csv
 import random
-from collections import Counter, defaultdict
+import sys
+from collections import Counter
 from pathlib import Path
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PROJECT_ROOT))
 
-LABELS = ("approaching", "leaving", "moving_right", "moving_left")
-OUTPUT_COLUMNS = ("relative_path", "label", "model_name", "yaw_deg")
+from src.generation.model_files import find_models  # noqa: E402
 
-
-def parse_args():
-    parser = argparse.ArgumentParser(
-        description="Create deterministic image-level dataset splits."
-    )
-    parser.add_argument("--dataset-dir", type=Path, default=Path("generated_dataset"))
-    parser.add_argument("--output-dir", type=Path, default=Path("splits"))
-    parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--train-ratio", type=float, default=0.70)
-    parser.add_argument("--val-ratio", type=float, default=0.15)
-    parser.add_argument("--test-ratio", type=float, default=0.15)
-    return parser.parse_args()
+FOLD_COUNT = 5
+VEHICLE_TYPES = ("compact", "estate", "suv", "van", "sedan", "sports", "classic", "pickup")
 
 
-def read_metadata(metadata_path):
-    with metadata_path.open("r", newline="", encoding="utf-8") as csv_file:
-        reader = csv.DictReader(csv_file)
-        rows = list(reader)
-
-    for row in rows:
-        if row.get("label") not in LABELS:
-            raise ValueError(f"Unsupported label in metadata.csv: {row.get('label')}")
-        if not row.get("relative_path"):
-            raise ValueError("metadata.csv contains a row without relative_path.")
-
-    return rows
-
-
-def make_stratified_split(rows, seed, train_ratio, val_ratio, test_ratio):
-    validate_ratios(train_ratio, val_ratio, test_ratio)
-    rng = random.Random(seed)
-    rows_by_label = defaultdict(list)
-
-    for row in rows:
-        rows_by_label[row["label"]].append(row)
-
-    split_rows = {"train": [], "val": [], "test": []}
-
-    # v0.1 uses image-level splitting for a small sanity-check dataset.
-    # Later, with more vehicle models, prefer model-level splitting to measure
-    # generalization to unseen vehicle geometry.
-    for label in LABELS:
-        label_rows = list(rows_by_label[label])
-        rng.shuffle(label_rows)
-        train_count, val_count = split_counts(len(label_rows), train_ratio, val_ratio)
-
-        split_rows["train"].extend(label_rows[:train_count])
-        split_rows["val"].extend(label_rows[train_count:train_count + val_count])
-        split_rows["test"].extend(label_rows[train_count + val_count:])
-
-    for split_name in split_rows:
-        split_rows[split_name].sort(
-            key=lambda row: (row["label"], row.get("model_name", ""), row["relative_path"])
-        )
-
-    return split_rows
+def read_vehicle_types(path):
+    """Return the type of every car in the vehicle table."""
+    # The table is edited in Excel, which may save the author names in another encoding.
+    with path.open("r", newline="", encoding="utf-8-sig", errors="replace") as csv_file:
+        rows = list(csv.DictReader(csv_file, delimiter=";"))
+    types = {row["model_name"]: row["type"] for row in rows}
+    if len(types) != len(rows):
+        raise ValueError(f"{path}: a car is listed twice")
+    wrong = [name for name, vehicle_type in types.items() if vehicle_type not in VEHICLE_TYPES]
+    if wrong:
+        raise ValueError(f"{path}: wrong type for {', '.join(wrong)}. Allowed: {', '.join(VEHICLE_TYPES)}")
+    return types
 
 
-def validate_ratios(train_ratio, val_ratio, test_ratio):
-    total = train_ratio + val_ratio + test_ratio
-    if min(train_ratio, val_ratio, test_ratio) <= 0:
-        raise ValueError("Split ratios must all be positive.")
-    if abs(total - 1.0) > 1e-6:
-        raise ValueError("Split ratios must sum to 1.0.")
+def make_folds(types, seed):
+    """Return the part (train, val or test) of every car in each fold."""
+    cars = sorted(types)
+    random.Random(seed).shuffle(cars)
+    cars.sort(key=types.get)  # keeps the random order inside a type
+    groups = [cars[number::FOLD_COUNT] for number in range(FOLD_COUNT)]
+
+    folds = []
+    for number, test_cars in enumerate(groups):
+        # Every second car of the next group: about 10% of all cars, with mixed types.
+        val_cars = groups[(number + 1) % FOLD_COUNT][1::2]
+        folds.append({
+            car: "test" if car in test_cars else "val" if car in val_cars else "train"
+            for car in sorted(types)
+        })
+    return folds
 
 
-def split_counts(total_count, train_ratio, val_ratio):
-    train_count = int(total_count * train_ratio)
-    val_count = int(total_count * val_ratio)
-
-    if total_count >= 3:
-        train_count = max(train_count, 1)
-        val_count = max(val_count, 1)
-        if train_count + val_count >= total_count:
-            train_count = max(total_count - 2, 1)
-            val_count = 1
-
-    return train_count, val_count
-
-
-def write_split_csv(path, rows):
-    path.parent.mkdir(parents=True, exist_ok=True)
+def write_folds(path, types, folds):
     with path.open("w", newline="", encoding="utf-8") as csv_file:
-        writer = csv.DictWriter(csv_file, fieldnames=OUTPUT_COLUMNS)
-        writer.writeheader()
-        for row in rows:
-            writer.writerow({column: row.get(column, "") for column in OUTPUT_COLUMNS})
-
-
-def print_counts(split_rows):
-    print("Dataset split summary")
-    for split_name in ("train", "val", "test"):
-        rows = split_rows[split_name]
-        counts = Counter(row["label"] for row in rows)
-        print()
-        print(f"{split_name}: {len(rows)} images")
-        for label in LABELS:
-            print(f"  {label}: {counts[label]}")
+        writer = csv.writer(csv_file)
+        writer.writerow(["model_name", "type", *(f"fold_{number}" for number in range(FOLD_COUNT))])
+        for car in sorted(types):
+            writer.writerow([car, types[car], *(fold[car] for fold in folds)])
 
 
 def main():
-    args = parse_args()
-    metadata_path = args.dataset_dir / "metadata.csv"
-    rows = read_metadata(metadata_path)
-    split_rows = make_stratified_split(
-        rows,
-        seed=args.seed,
-        train_ratio=args.train_ratio,
-        val_ratio=args.val_ratio,
-        test_ratio=args.test_ratio,
-    )
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--models-dir", type=Path, default=PROJECT_ROOT / "assets/models_normalized")
+    parser.add_argument("--vehicle-table", type=Path, default=PROJECT_ROOT / "configs/vehicle_models.csv")
+    parser.add_argument("--output", type=Path, default=PROJECT_ROOT / "configs/folds.csv")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--overwrite", action="store_true", help="Trained networks belong to the old folds")
+    args = parser.parse_args()
 
-    for split_name, rows_for_split in split_rows.items():
-        write_split_csv(args.output_dir / f"{split_name}.csv", rows_for_split)
+    types = read_vehicle_types(args.vehicle_table)
+    different = set(types) ^ {path.stem for path in find_models(args.models_dir)}
+    if different:
+        sys.exit(f"[Error] Only in the vehicle table or only in {args.models_dir}: {', '.join(sorted(different))}")
+    if args.output.exists() and not args.overwrite:
+        sys.exit(f"[Error] {args.output} already exists. New folds make the trained networks invalid.")
 
-    print_counts(split_rows)
-    print()
-    print(f"Splits written to: {args.output_dir}")
+    folds = make_folds(types, args.seed)
+    write_folds(args.output, types, folds)
+    for number, fold in enumerate(folds):
+        counts = Counter(fold.values())
+        test_types = Counter(types[car] for car, part in fold.items() if part == "test")
+        print(f"Fold {number}: {counts['train']} train, {counts['val']} val, {counts['test']} test {dict(test_types)}")
+    print(f"Written to {args.output}")
 
 
 if __name__ == "__main__":

@@ -13,6 +13,9 @@ vehicle_orientation_project/
 |   |-- paths.json               Blender and data folder of this computer
 |   |-- generation_config.json   settings shared by every set
 |   |-- normalization_config.json
+|   |-- vehicle_models.csv       type, author and licence of every car
+|   |-- backgrounds.json         list of the background panoramas
+|   |-- folds.csv                part of every car in each of the 5 folds
 |   `-- sets/                    one file per set: which modules are switched on
 |-- assets/
 |   |-- models/                  downloaded vehicle models (not in the repository)
@@ -33,8 +36,17 @@ vehicle_orientation_project/
 |   |   |-- metadata_writer.py
 |   |   `-- config.py            loads and checks the configs
 |   |-- dataset_tools/
-|   |   `-- inspect_dataset.py
-|   |-- training/                v0.1 training pipeline
+|   |   |-- inspect_dataset.py
+|   |   `-- make_backgrounds.py  downloads panoramas and cuts background photos
+|   |-- training/
+|   |   |-- split_dataset.py     5 folds by car
+|   |   |-- load_image.py        rendered image to network input, with the modules below
+|   |   |-- crop.py              same square crop for synthetic and real images
+|   |   |-- background.py        module: photo behind the car
+|   |   |-- degradation.py       module: blur, low resolution, noise, JPEG
+|   |   |-- occlusion.py         module: inaccurate box, cut-off and covered car
+|   |   |-- preview_images.py    contact sheet of the network inputs
+|   |   `-- dataset.py, model.py, train.py, evaluate.py, compare_models.py   v0.1
 |   `-- project_tools/
 |-- tests/
 |-- generated_dataset/, splits/, training_runs/   v0.1 data and results
@@ -51,9 +63,14 @@ Place vehicle models in:
 assets/models/
 ```
 
-The vehicle models are not part of the repository, because the BlenderKit terms
-do not allow sharing the raw files. The rendered images are not committed either.
-Keep a backup of both.
+The vehicle models are not part of the repository, because the terms of BlendKit
+(formerly BlenderKit) do not allow sharing the raw files. The rendered images are not
+committed either. Keep a backup of both.
+
+The 64 cars of the dataset come from BlendKit (Royalty Free or CC0) and Sketchfab
+(CC BY 4.0). The author, link and licence of each model are in
+`configs/vehicle_models.csv`. The models were modified: same size and direction,
+simplified materials, small repairs.
 
 Supported formats are:
 
@@ -111,7 +128,7 @@ A set can only be continued with the same settings and Blender version. After ch
 | `degradation` | uses `clean` | noise, blur, JPEG, low resolution |
 | `occlusion` | uses `clean` | covered or cut-off parts |
 
-The last three effects (`load_modules`) are applied when the images are loaded for training; they are not implemented yet.
+The last three effects (`load_modules`) are applied when an image is loaded for training, see below.
 
 Every set has the same cars and angles: 32 angle bins, 2 random angles in each, 64 images per car. A random value depends only on the seed, the car, the image index and the module, so any set can be rendered again identically, and new cars do not change the old ones.
 
@@ -143,12 +160,37 @@ It checks that every image exists and opens, that the car is where the metadata 
 python -m pytest
 ```
 
+## Background Photos
+
+```bash
+python src/dataset_tools/make_backgrounds.py
+```
+
+Downloads the panoramas listed in `configs/backgrounds.json` from [Poly Haven](https://polyhaven.com) (CC0, 81 files, about 1.4 GB) and cuts 14 photos from each into `<data_dir>/backgrounds/{train,val,test}`. A panorama belongs to only one part.
+
+## Folds
+
+List every car in `configs/vehicle_models.csv` (`;` separated, so Excel opens it) with its type: `compact`, `estate`, `suv`, `van`, `sedan`, `sports`, `classic` or `pickup`. The other columns document the source and licence of the model. When all cars are ready:
+
+```bash
+python src/training/split_dataset.py
+```
+
+This writes `configs/folds.csv`: every car is in the test part of exactly one of the 5 folds, and the types are spread evenly. Existing folds are not overwritten, because the trained networks belong to them.
+
+## What the Networks See
+
+`load_image.py` cuts a square around the car, 10% larger than the longer side of its box, puts a grey or a photo background behind it, and applies the occlusion and degradation modules of the set. The background of an image is always the same; occlusion and degradation are different in every epoch and are not used in validation and test. Images are never mirrored, because that would swap left and right.
+
+```bash
+python src/training/preview_images.py --set full --output preview.png
+```
+
 ## Training Pipeline v0.1
 
 This is a sanity-check training pipeline, not final research-quality benchmarking.
-With only a few vehicle models, results are not final. Later, when more models
-are available, use a model-level train/validation/test split instead of the
-current image-level split.
+Its image-level split puts the same car in the training and the test part, so its
+results are too good.
 
 Install the training dependencies:
 
@@ -156,11 +198,7 @@ Install the training dependencies:
 pip install -r requirements.txt
 ```
 
-Create one deterministic split that all models will share:
-
-```bash
-python src/training/split_dataset.py --dataset-dir generated_dataset --output-dir splits --seed 42
-```
+The image-level split of the first dataset is in `splits/`. The script that made it was replaced by the folds above.
 
 Train the supported models:
 

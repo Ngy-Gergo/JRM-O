@@ -16,7 +16,7 @@ from src.generation.label_utils import yaw_to_label  # noqa: E402
 from src.generation.metadata_writer import METADATA_COLUMNS, read_metadata  # noqa: E402
 from src.generation.sampling import image_yaw, images_per_model  # noqa: E402
 
-BOX_TOLERANCE_PX = 3
+BOX_TOLERANCE_PX = 4  # a hair-thin edge can be too transparent to count as visible
 CAR_ALPHA = 128  # the ground shadow is always more transparent than this
 MAX_PRINTED_ERRORS = 20
 
