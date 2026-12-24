@@ -2,7 +2,7 @@
 
 This project generates a clean synthetic image dataset in Blender for vehicle orientation classification from a single image.
 
-The generator renders several dataset sets that differ in one effect at a time (light, camera, ground shadow, or everything together), so the effect of each can be measured. The training pipeline below is still the v0.1 sanity check and works with the first dataset (`generated_dataset/`); it will be adapted to the new sets.
+The generator renders several dataset sets that differ in one effect at a time (light, camera, ground shadow, or everything together), so the effect of each can be measured. Neural networks are then trained on the sets and tested on cars that they have never seen.
 
 ## Project Structure
 
@@ -46,7 +46,12 @@ vehicle_orientation_project/
 |   |   |-- degradation.py       module: blur, low resolution, noise, JPEG
 |   |   |-- occlusion.py         module: inaccurate box, cut-off and covered car
 |   |   |-- preview_images.py    contact sheet of the network inputs
-|   |   `-- dataset.py, model.py, train.py, evaluate.py, compare_models.py   v0.1
+|   |   |-- dataset.py           the images of one part of a fold, as the networks get them
+|   |   |-- network.py           the 7 networks with fixed ImageNet weights
+|   |   |-- train.py             trains one network on one set and fold
+|   |   |-- evaluate.py          tests a trained network, saves every prediction
+|   |   |-- metrics.py           calculates the results from the predictions
+|   |   `-- compare_models.py    v0.1
 |   `-- project_tools/
 |-- tests/
 |-- generated_dataset/, splits/, training_runs/   v0.1 data and results
@@ -186,58 +191,41 @@ This writes `configs/folds.csv`: every car is in the test part of exactly one of
 python src/training/preview_images.py --set full --output preview.png
 ```
 
-## Training Pipeline v0.1
-
-This is a sanity-check training pipeline, not final research-quality benchmarking.
-Its image-level split puts the same car in the training and the test part, so its
-results are too good.
-
-Install the training dependencies:
+## Training
 
 ```bash
 pip install -r requirements.txt
+python src/training/train.py --set full --fold 0 --network resnet18 --classes 4 --learning-rate 1e-4
 ```
 
-The image-level split of the first dataset is in `splits/`. The script that made it was replaced by the folds above.
+- Networks: `resnet18`, `mobilenet_v3_small`, `efficientnet_b0`, `densenet121`, `resnet50`, `convnext_tiny`, `swin_t`. All start from ImageNet weights, which are downloaded at the first use.
+- Classes: 4, 8 or 16, from the same images.
+- AdamW, batch size 16, 2 warm-up epochs, then a cosine learning rate. At most 32 epochs (`--epochs 64` for the longer round); the training stops early after 8 epochs without a better validation result.
+- The same command gives the same network again on the same computer.
 
-Train the supported models:
+Every run has its own folder in `<data_dir>/training_runs`, named after its settings:
+
+| File | Content |
+|---|---|
+| `config.json` | all settings, the class names, and the cars of the three parts |
+| `epochs.csv` | loss and accuracy after every epoch |
+| `best.pt` | the network of the best validation epoch, the main result |
+| `best_32.pt` | the best network of the first 32 epochs, only if a later epoch was better |
+| `last.pt` | the network of the last epoch |
+
+A finished run is never overwritten. The folder of an interrupted training ends in `_unfinished`, and is started again from the beginning.
+
+## Evaluation
 
 ```bash
-python src/training/train.py --model-name resnet18 --dataset-dir generated_dataset --splits-dir splits --output-dir training_runs/resnet18_run_001 --epochs 10 --batch-size 16 --seed 42
-python src/training/train.py --model-name mobilenet_v3_small --dataset-dir generated_dataset --splits-dir splits --output-dir training_runs/mobilenet_v3_small_run_001 --epochs 10 --batch-size 16 --seed 42
-python src/training/train.py --model-name efficientnet_b0 --dataset-dir generated_dataset --splits-dir splits --output-dir training_runs/efficientnet_b0_run_001 --epochs 10 --batch-size 16 --seed 42
-python src/training/train.py --model-name densenet121 --dataset-dir generated_dataset --splits-dir splits --output-dir training_runs/densenet121_run_001 --epochs 10 --batch-size 16 --seed 42
+python src/training/evaluate.py --run-dir <data_dir>/training_runs/<run> --set full
 ```
 
-Evaluate the supported models:
+The network gets the test cars of its fold, without occlusion and degradation. Two files are written into the folder of the run: the prediction of every image (`test_full_best.csv`: car, exact yaw, true and predicted class, probability of every class) and the metrics calculated from them (`test_full_best.json`). The main metric is the balanced accuracy, the average of the accuracies of the classes; the others are macro precision and F1, the confusion matrix, and the median angle error between the exact yaw and the middle of the predicted class.
 
-```bash
-python src/training/evaluate.py --model-name resnet18 --dataset-dir generated_dataset --splits-dir splits --checkpoint training_runs/resnet18_run_001/best_model.pt --batch-size 16
-python src/training/evaluate.py --model-name mobilenet_v3_small --dataset-dir generated_dataset --splits-dir splits --checkpoint training_runs/mobilenet_v3_small_run_001/best_model.pt --batch-size 16
-python src/training/evaluate.py --model-name efficientnet_b0 --dataset-dir generated_dataset --splits-dir splits --checkpoint training_runs/efficientnet_b0_run_001/best_model.pt --batch-size 16
-python src/training/evaluate.py --model-name densenet121 --dataset-dir generated_dataset --splits-dir splits --checkpoint training_runs/densenet121_run_001/best_model.pt --batch-size 16
-```
+## First Version (v0.1)
 
-Compare the four runs:
-
-```bash
-python src/training/compare_models.py --runs training_runs/resnet18_run_001 training_runs/mobilenet_v3_small_run_001 training_runs/efficientnet_b0_run_001 training_runs/densenet121_run_001 --output training_runs/model_comparison.csv
-```
-
-Quickly verify model construction and output shape:
-
-```bash
-python -c "import torch; from src.training.model import SUPPORTED_MODELS, create_model; x=torch.randn(2,3,224,224); [print(name, create_model(name, num_classes=4, pretrained=False)(x).shape) for name in SUPPORTED_MODELS]"
-```
-
-Each model should print:
-
-```text
-torch.Size([2, 4])
-```
-
-All models use the same split, preprocessing, optimizer, learning rate, batch
-size, and epoch count by default so the comparison is fair for this v0.1 check.
+`generated_dataset/`, `splits/` and `training_runs/` belong to the first version with 25 cars and 900 images. Its image-level split puts the same car in the training and the test part, so its results are too good. The training code of that version is in the Git history (commit `a7872e6` and before); `compare_models.py` and the plots below still read its results.
 
 ## Plotting / Reporting
 
