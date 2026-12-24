@@ -115,7 +115,7 @@ The last three effects (`load_modules`) are applied when the images are loaded f
 
 Every set has the same cars and angles: 32 angle bins, 2 random angles in each, 64 images per car. A random value depends only on the seed, the car, the image index and the module, so any set can be rendered again identically, and new cars do not change the old ones.
 
-The images are RGBA with a transparent background. The lens is chosen so that the longer side of the car fills 80% of the image, therefore the lens and the size in the image carry no information about the angle.
+The images are RGBA with a transparent background. The lens is chosen so that the longer side of the car fills 75% of the image, therefore the lens and the size in the image carry no information about the angle.
 
 A set is written to `<data_dir>/datasets/<set>/`: `images/<car>/<car>_<index>.png`, `metadata/<car>.csv` (exists only for finished cars), `metadata.csv` (the whole set) and `config.json` (the settings it was made with).
 

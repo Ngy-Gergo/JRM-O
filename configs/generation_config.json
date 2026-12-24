@@ -4,7 +4,7 @@
   "images_per_bin": 2,
   "image_size": 512,
   "render_samples": 64,
-  "frame_fill": 0.8,
+  "frame_fill": 0.75,
   "ambient_strength": 0.35,
 
   "camera_distance_m": 12.0,
