@@ -53,15 +53,15 @@ def write_run(folder, results):
 
 
 def test_the_planned_trainings(monkeypatch):
-    """127 of the 137 trainings; the 10 trainings on real images are not in the list yet."""
+    """134 of the 144 trainings; the 10 trainings on real images are not in the list yet."""
     monkeypatch.setattr(experiments, "best_learning_rate", lambda *_: 0.0001)
     blocks = read_blocks(32, experiments.PROJECT_ROOT)
-    assert [len(runs) for runs in blocks.values()] == [21, 35, 7, 8, 7, 40, 7, 5, 10]
+    assert [len(runs) for runs in blocks.values()] == [28, 35, 7, 8, 7, 40, 7, 5, 10]
     names = {run_folder(run, experiments.PROJECT_ROOT).name for runs in blocks.values() for run in runs}
-    assert len(names) == 127 and all("32epochs" in name for name in names)
+    assert len(names) == 134 and all("32epochs" in name for name in names)
     longer = {run_folder(run, experiments.PROJECT_ROOT).name
               for runs in read_blocks(64, experiments.PROJECT_ROOT).values() for run in runs}
-    assert len(longer) == 127 and not longer & names
+    assert len(longer) == 134 and not longer & names
 
 
 def test_learning_rate_is_chosen_by_accuracy_then_loss(tmp_path):

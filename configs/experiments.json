@@ -1,6 +1,6 @@
 [
   {
-    "name": "learning rates", "set": ["full"], "classes": [4], "fold": [0], "learning_rate": [3e-5, 1e-4, 3e-4],
+    "name": "learning rates", "set": ["full"], "classes": [4], "fold": [0], "learning_rate": [3e-5, 1e-4, 3e-4, 1e-3],
     "network": ["resnet18", "mobilenet_v3_small", "efficientnet_b0", "densenet121", "resnet50", "convnext_tiny", "swin_t"]
   },
   {

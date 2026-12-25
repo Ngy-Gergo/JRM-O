@@ -234,7 +234,7 @@ python run.py train --epochs 32
 python run.py test --epochs 32
 ```
 
-`configs/experiments.json` lists the trainings in blocks, the most important first. A block contains every combination of its settings. The first block trains every network with three learning rates on fold 0; the later blocks use the one with the best validation result. `run.py test` then tests every chosen network on the `clean` and the `full` set. The second round is the same with `--epochs 64`; the two rounds do not touch each other's results. Three trainings run at the same time, each with 4 image loading processes; this was the fastest on an RTX 4080 with an 8-core processor (`--parallel`, `--workers`).
+`configs/experiments.json` lists the trainings in blocks, the most important first. A block contains every combination of its settings. The first block trains every network with four learning rates on fold 0; the later blocks use the one with the best validation result. `run.py test` then tests every chosen network on the `clean` and the `full` set. The second round is the same with `--epochs 64`; the two rounds do not touch each other's results. Three trainings run at the same time, each with 4 image loading processes; this was the fastest on an RTX 4080 with an 8-core processor (`--parallel`, `--workers`).
 
 `run.py pause`, `resume` and `status` work as for the rendering: running trainings are always finished first, finished ones are skipped, and an interrupted one is started again. A failed training is tried once more, then the others continue; its messages are in `<data_dir>/training_runs/logs`. If `run.py` was stopped by force, check that no `train.py` is still running before `resume`.
 
