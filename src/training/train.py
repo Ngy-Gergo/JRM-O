@@ -66,6 +66,8 @@ def run_name(args):
     split = "imagesplit" if args.image_split else f"fold{args.fold}"
     if args.train_cars:
         split += f"_{args.train_cars}cars"
+    if args.train_images:
+        split += f"_{args.train_images}images"
     return (
         f"{args.set}_{args.classes}classes_{args.network}_{split}"
         f"_lr{args.learning_rate:g}_{args.epochs}epochs_seed{args.seed}"
@@ -102,7 +104,8 @@ def train(args, run_dir):
         "network": args.network, "weights": NETWORK_WEIGHTS[args.network],
         "class_names": CLASS_NAMES[args.classes], "learning_rate": args.learning_rate, "epochs": args.epochs,
         "batch_size": BATCH_SIZE, "warmup_epochs": WARMUP_EPOCHS,
-        "weight_decay": WEIGHT_DECAY, "seed": args.seed, "torch": torch.__version__, "cars": cars,
+        "weight_decay": WEIGHT_DECAY, "seed": args.seed, "torch": torch.__version__,
+        "train_images": args.train_images, "cars": cars,  # train_images: None = every image of the training cars
     }
     (run_dir / "config.json").write_text(json.dumps(settings, indent=2), encoding="utf-8")
 
@@ -110,6 +113,8 @@ def train(args, run_dir):
         OrientationDataset(args.set, cars[part], part, args.classes, args.data_dir, image_split_seed)
         for part in ("train", "val")
     )
+    if args.train_images:
+        train_images.keep_images(args.train_images, args.fold)
     batches = train_batches(train_images, BATCH_SIZE, args.seed, args.workers)
     val_batches = fixed_batches(val_images, BATCH_SIZE)
     network = create_network(args.network, args.classes).to(device)
@@ -155,6 +160,7 @@ def parse_args(arguments=None):
     split.add_argument("--fold", type=int, choices=range(5))
     split.add_argument("--image-split", action="store_true", help="Same cars in every part, to show the leakage")
     parser.add_argument("--train-cars", type=int, help="Use only this many of the training cars")
+    parser.add_argument("--train-images", type=int, help="Use only this many training images, from every car")
     parser.add_argument("--network", required=True, choices=NETWORK_WEIGHTS)
     parser.add_argument("--classes", required=True, type=int, choices=CLASS_NAMES)
     parser.add_argument("--learning-rate", required=True, type=float)
@@ -164,8 +170,8 @@ def parse_args(arguments=None):
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
     parser.add_argument("--output-dir", type=Path, default=DATA_DIR / "training_runs", help="Folder of all runs")
     args = parser.parse_args(arguments)
-    if args.image_split and args.train_cars:
-        parser.error("--train-cars needs a fold")
+    if args.image_split and (args.train_cars or args.train_images):
+        parser.error("--train-cars and --train-images need a fold")
     return args
 
 

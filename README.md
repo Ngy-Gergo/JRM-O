@@ -237,11 +237,11 @@ python run.py train --epochs 32
 python run.py test --epochs 32
 ```
 
-`configs/experiments.json` lists the trainings in blocks, the most important first. A block contains every combination of its settings. The first block trains every network with four learning rates on fold 0; the later blocks use the one with the best validation result. `run.py test` then tests every chosen network on the `clean` and the `full` set. One block trains three networks for 64 epochs, with the learning rates chosen for 32. Three trainings run at the same time, each with 4 image loading processes; this was the fastest on an RTX 4080 with an 8-core processor (`--parallel`, `--workers`).
+`configs/experiments.json` lists the trainings in blocks, the most important first. A block contains every combination of its settings. The "learning rates" blocks train every network with four learning rates on fold 0, on the `full` and on the `clean` set; the other blocks use the one with the best validation result (that of `full`, except on `clean`). `run.py test` then tests every chosen network on the `clean` and the `full` set; the best network is the main result, the last one is tested only for comparison. One block trains three networks for 64 epochs, with the learning rates chosen for 32. Three trainings run at the same time, each with 4 image loading processes; this was the fastest on an RTX 4080 with an 8-core processor (`--parallel`, `--workers`).
 
 `run.py pause`, `resume` and `status` work as for the rendering: running trainings are always finished first, finished ones are skipped, and an interrupted one is started again. A failed training is tried once more, then the others continue; its messages are in `<data_dir>/training_runs/logs`. If `run.py` was stopped by force, check that no `train.py` is still running before `resume`.
 
-Two blocks need special options of `train.py`: `--train-cars 15` uses only some of the training cars, and `--image-split` puts the same cars in every part, to show how much too good the results of such a split are.
+Three blocks need special options of `train.py`: `--train-cars 15` uses only some of the training cars, `--train-images 960` uses as many images as 15 cars have, but from every car (this separates the number of cars from the number of images), and `--image-split` puts the same cars in every part, to show how much too good the results of such a split are.
 
 ## First Version (v0.1)
 

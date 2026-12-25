@@ -12,6 +12,10 @@
     "network": ["resnet18", "mobilenet_v3_small", "efficientnet_b0", "densenet121", "resnet50", "convnext_tiny", "swin_t"]
   },
   {
+    "name": "learning rates, clean", "set": ["clean"], "classes": [4], "fold": [0], "learning_rate": [3e-5, 1e-4, 3e-4, 1e-3],
+    "network": ["resnet18", "mobilenet_v3_small", "efficientnet_b0", "densenet121", "resnet50", "convnext_tiny", "swin_t"]
+  },
+  {
     "name": "clean set", "set": ["clean"], "classes": [4], "fold": [0, 1, 2, 3, 4],
     "network": ["resnet18", "mobilenet_v3_small", "efficientnet_b0", "densenet121", "resnet50", "convnext_tiny", "swin_t"]
   },
@@ -36,6 +40,10 @@
   },
   {
     "name": "number of cars", "set": ["full"], "classes": [4], "fold": [0, 1, 2, 3, 4], "train_cars": [15, 30],
+    "network": ["resnet18"]
+  },
+  {
+    "name": "number of images", "set": ["full"], "classes": [4], "fold": [0, 1, 2, 3, 4], "train_images": [960, 1920],
     "network": ["resnet18"]
   }
 ]

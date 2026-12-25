@@ -67,6 +67,22 @@ class OrientationDataset(Dataset):
             ]
         self.classes = [CLASS_NAMES[class_count].index(row[f"label_{class_count}"]) for row in self.rows]
 
+    def keep_images(self, count, fold):
+        """Keep only `count` images, as evenly from every car as possible; a smaller part is inside the larger one."""
+        if count > len(self.rows):
+            raise ValueError(f"There are only {len(self.rows)} images")
+        ranks = {car: list(range(64)) for car in sorted({row["model_name"] for row in self.rows})}
+        cars = list(ranks)
+        random.Random(f"{fold}/images").shuffle(cars)
+        for car, order in ranks.items():
+            random.Random(f"{fold}/{car}/images").shuffle(order)
+        order = sorted(range(len(self.rows)), key=lambda index: (
+            ranks[self.rows[index]["model_name"]][int(self.rows[index]["image_index"])],
+            cars.index(self.rows[index]["model_name"]),
+        ))
+        kept = sorted(order[:count])
+        self.rows, self.classes = [self.rows[index] for index in kept], [self.classes[index] for index in kept]
+
     def __len__(self):
         return len(self.rows)
 

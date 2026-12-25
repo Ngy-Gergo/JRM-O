@@ -235,6 +235,20 @@ def test_fewer_training_cars_change_only_the_training_part():
     assert (fewer["val"], fewer["test"]) == (every["val"], every["test"])
 
 
+def test_fewer_training_images_come_evenly_from_every_car(data_dir):
+    def kept(count, fold=0):
+        images = OrientationDataset("clean", list(PARTS), "train", 4, data_dir)
+        images.keep_images(count, fold)
+        assert images.classes == [int((float(row["yaw_deg"]) + 45) // 90) % 4 for row in images.rows]
+        return [row["relative_path"] for row in images.rows]
+
+    small, large = kept(10), kept(20)
+    assert sorted(sum(car in path for path in small) for car in PARTS) == [3, 3, 4]
+    assert len(large) == 20 and set(small) < set(large) and kept(10) == small != kept(10, 1)
+    with pytest.raises(ValueError):
+        kept(49)
+
+
 def test_image_split_has_every_car_in_every_part():
     for car in ("car_a", "car_b"):
         parts = [dataset.image_part(car, index, 1) for index in range(64)]

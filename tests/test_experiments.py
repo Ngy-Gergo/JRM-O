@@ -56,9 +56,9 @@ def test_the_planned_trainings(monkeypatch):
     """The trainings on real images are not in the list yet."""
     monkeypatch.setattr(experiments, "best_learning_rate", lambda *_: 0.0001)
     blocks = read_blocks(32, experiments.PROJECT_ROOT)
-    assert [len(runs) for runs in blocks.values()] == [28, 35, 35, 35, 65, 40, 15, 5, 10]
+    assert [len(runs) for runs in blocks.values()] == [28, 35, 35, 28, 35, 65, 40, 15, 5, 10, 10]
     names = {run_folder(run, experiments.PROJECT_ROOT).name for runs in blocks.values() for run in runs}
-    assert len(names) == 231 and sum("_32epochs_" in name for name in names) == 216
+    assert len(names) == 262 and sum("_32epochs_" in name for name in names) == 247
     assert sum("_64epochs_" in name for name in names) == 15
 
 
@@ -67,10 +67,19 @@ def test_learning_rate_is_chosen_by_accuracy_then_loss(tmp_path):
             for rate in (3e-5, 1e-4, 3e-4)]
     results = [[(0.8, 0.1), (0.9, 0.5)], [(0.9, 0.3), (0.7, 0.2)], [(0.85, 0.01)]]
     for run, result in zip(runs, results):
-        assert best_learning_rate("resnet18", runs, tmp_path) is None
+        assert best_learning_rate("resnet18", "full", runs, tmp_path) is None
         write_run(run_folder(run, tmp_path), result)
-    assert best_learning_rate("resnet18", runs, tmp_path) == 1e-4
-    assert best_learning_rate("swin_t", runs, tmp_path) is None
+    assert best_learning_rate("resnet18", "full", runs, tmp_path) == 1e-4
+    assert best_learning_rate("swin_t", "full", runs, tmp_path) is None
+
+    # The clean set gets its own learning rate, as soon as it is in the list; the other sets use that of the full set.
+    clean = [run | {"set": "clean"} for run in runs]
+    assert best_learning_rate("resnet18", "clean", runs, tmp_path) == 1e-4
+    assert best_learning_rate("resnet18", "clean", runs + clean, tmp_path) is None
+    for run, result in zip(clean, (results[0], results[2], results[1])):
+        write_run(run_folder(run, tmp_path), result)
+    assert best_learning_rate("resnet18", "clean", runs + clean, tmp_path) == 3e-4
+    assert best_learning_rate("resnet18", "light", runs + clean, tmp_path) == 1e-4
 
 
 def test_all_runs_use_the_best_learning_rate_and_run_once(trainings):
@@ -121,6 +130,7 @@ def test_every_chosen_network_is_tested_once(trainings, monkeypatch):
     monkeypatch.setattr(evaluate_all, "evaluate", fake_evaluate)
     longer = next(trainings.runs_dir.glob("*resnet18_fold1*"))
     (longer / "best_32.pt").touch()
+    (longer / "last.pt").touch()
     arguments = 32, trainings.runs_dir, trainings.runs_dir, trainings.pause_file
     trainings.pause_file.touch()
     assert evaluate_all.evaluate_all(*arguments) == 0 and not tested
@@ -128,9 +138,9 @@ def test_every_chosen_network_is_tested_once(trainings, monkeypatch):
     assert evaluate_all.evaluate_all(*arguments) == 0
     runs = [f"full_4classes_{network}_fold{fold}" for network in ("resnet18", "swin_t") for fold in (0, 1)]
     expected = [(run, set_name, "best") for run in runs for set_name in ("clean", "full")]
-    expected += [(runs[1], set_name, "best_32") for set_name in ("clean", "full")]
+    expected += [(runs[1], set_name, checkpoint) for checkpoint in ("best_32", "last") for set_name in ("clean", "full")]
     assert sorted(tested) == sorted(expected)
-    assert evaluate_all.evaluate_all(*arguments) == 0 and len(tested) == 10
+    assert evaluate_all.evaluate_all(*arguments) == 0 and len(tested) == 12
 
 
 def test_a_failed_test_does_not_stop_the_others(trainings, monkeypatch):

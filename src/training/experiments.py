@@ -1,8 +1,8 @@
 """The list of all trainings, from configs/experiments.json.
 
 A block contains every combination of its settings. Blocks without a learning rate use the one that
-was the best for the network in the "learning rates" block, on the validation cars of fold 0. A block can
-have its own number of epochs.
+was the best for the network on the validation cars of fold 0: on their own set if it was tried there,
+otherwise on the full set. A block can have its own number of epochs.
 """
 
 import csv
@@ -33,9 +33,14 @@ def run_folder(settings, runs_dir):
     return runs_dir / run_name(parse_args(training_arguments(settings)))
 
 
-def best_learning_rate(network, rate_runs, runs_dir):
+def best_learning_rate(network, set_name, rate_runs, runs_dir):
     """Return None until the network is trained with every learning rate."""
-    folders = {run["learning_rate"]: run_folder(run, runs_dir) for run in rate_runs if run["network"] == network}
+    if set_name not in {run["set"] for run in rate_runs}:
+        set_name = "full"
+    folders = {
+        run["learning_rate"]: run_folder(run, runs_dir)
+        for run in rate_runs if (run["network"], run["set"]) == (network, set_name)
+    }
     if not folders or not all(folder.exists() for folder in folders.values()):
         return None
     return max(folders, key=lambda rate: best_validation(folders[rate]))
@@ -49,9 +54,9 @@ def read_blocks(epochs, runs_dir):
         runs = [dict(zip(block, values)) for values in itertools.product(*block.values())]
         runs = [run | {"epochs": run.get("epochs", epochs)} for run in runs]
         if "learning_rate" in block:
-            rate_runs = runs
+            rate_runs += runs
         else:
-            rates = {network: best_learning_rate(network, rate_runs, runs_dir) for network in block["network"]}
-            runs = [run | {"learning_rate": rates[run["network"]]} if rates[run["network"]] else None for run in runs]
+            rates = [best_learning_rate(run["network"], run["set"], rate_runs, runs_dir) for run in runs]
+            runs = [run | {"learning_rate": rate} if rate else None for run, rate in zip(runs, rates)]
         blocks[name] = runs
     return blocks
