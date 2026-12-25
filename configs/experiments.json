@@ -8,24 +8,27 @@
     "network": ["resnet18", "mobilenet_v3_small", "efficientnet_b0", "densenet121", "resnet50", "convnext_tiny", "swin_t"]
   },
   {
-    "name": "16 classes", "set": ["full"], "classes": [16], "fold": [0],
+    "name": "16 classes", "set": ["full"], "classes": [16], "fold": [0, 1, 2, 3, 4],
     "network": ["resnet18", "mobilenet_v3_small", "efficientnet_b0", "densenet121", "resnet50", "convnext_tiny", "swin_t"]
   },
   {
-    "name": "16 classes, all folds", "set": ["full"], "classes": [16], "fold": [1, 2, 3, 4],
-    "network": ["resnet18", "resnet50"]
-  },
-  {
-    "name": "clean set", "set": ["clean"], "classes": [4], "fold": [0],
+    "name": "clean set", "set": ["clean"], "classes": [4], "fold": [0, 1, 2, 3, 4],
     "network": ["resnet18", "mobilenet_v3_small", "efficientnet_b0", "densenet121", "resnet50", "convnext_tiny", "swin_t"]
   },
   {
     "name": "effects", "classes": [4], "fold": [0, 1, 2, 3, 4], "network": ["resnet18"],
-    "set": ["clean", "background", "light", "camera", "shadow", "degradation", "occlusion", "full"]
+    "set": [
+      "clean", "light", "camera", "shadow", "background", "degradation", "occlusion", "randomization", "augmentation",
+      "no_background", "no_degradation", "no_occlusion", "full"
+    ]
   },
   {
-    "name": "8 classes", "set": ["full"], "classes": [8], "fold": [0],
-    "network": ["resnet18", "mobilenet_v3_small", "efficientnet_b0", "densenet121", "resnet50", "convnext_tiny", "swin_t"]
+    "name": "groups of effects", "classes": [4], "fold": [0, 1, 2, 3, 4], "network": ["resnet50", "swin_t"],
+    "set": ["clean", "randomization", "augmentation", "full"]
+  },
+  {
+    "name": "64 epochs", "set": ["full"], "classes": [16], "fold": [0, 1, 2, 3, 4], "epochs": [64],
+    "network": ["resnet18", "resnet50", "swin_t"]
   },
   {
     "name": "image split", "set": ["full"], "classes": [4], "image_split": [true], "seed": [1, 2, 3, 4, 5],

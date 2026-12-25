@@ -291,17 +291,17 @@ def test_train_and_evaluate(run, data_dir):
     assert json.loads((run_dir / "test_clean_last.json").read_text())["accuracy"] == pytest.approx(accuracy)
 
 
-def test_training_stops_without_improvement(run, monkeypatch):
-    """The validation result is best in epoch 2, so with a patience of 3 epoch 5 is the last one."""
-    qualities = iter([1, 3, 2, 3, 1, 9, 9, 9])
+def test_training_never_stops_early(run, monkeypatch):
+    """The best validation result is in epoch 2, but the training goes on to the last epoch."""
+    qualities = iter([1, 3, 2, 3, 1, 2, 2, 2, 2, 2, 2, 2])
 
     def fake_predict(network, batches, device):
         return torch.eye(8) * next(qualities), torch.arange(8)
 
     monkeypatch.setattr(train, "predict", fake_predict)
-    run_dir = run[0]("--epochs", "8", "--patience", "3")
-    assert len((run_dir / "epochs.csv").read_text().splitlines()) == 1 + 5
-    assert torch.load(run_dir / "best.pt")["epoch"] == 2 and torch.load(run_dir / "last.pt")["epoch"] == 5
+    run_dir = run[0]("--epochs", "12")
+    assert len((run_dir / "epochs.csv").read_text().splitlines()) == 1 + 12
+    assert torch.load(run_dir / "best.pt")["epoch"] == 2 and torch.load(run_dir / "last.pt")["epoch"] == 12
 
 
 @pytest.mark.parametrize("qualities, best, early", (([1, 2, 3, 4], 4, 2), ([1, 3, 2, 2], 2, None)))

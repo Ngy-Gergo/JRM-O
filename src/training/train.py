@@ -3,10 +3,10 @@
 The run gets its own folder. Until the training is finished the folder name ends in "_unfinished",
 so an interrupted training is never mistaken for a finished one, and simply starts again.
 
-The training stops early if the validation result has not improved for some epochs (patience).
-The network of the best epoch is the main result; the last one is saved too. If the best epoch is
-later than 32, the best of the first 32 is also kept: comparing the two on real photos shows whether
-the longer training only helped on synthetic images.
+Every training runs to its last epoch, because the learning rate reaches zero only there. The network
+of the best validation epoch is the main result; the last one is saved too. If the best epoch is later
+than 32, the best of the first 32 is also kept: comparing the two on real photos shows whether the
+longer training only helped on synthetic images.
 """
 
 import argparse
@@ -68,7 +68,7 @@ def run_name(args):
         split += f"_{args.train_cars}cars"
     return (
         f"{args.set}_{args.classes}classes_{args.network}_{split}"
-        f"_lr{args.learning_rate:g}_{args.epochs}epochs_patience{args.patience}_seed{args.seed}"
+        f"_lr{args.learning_rate:g}_{args.epochs}epochs_seed{args.seed}"
     )
 
 
@@ -100,8 +100,8 @@ def train(args, run_dir):
     settings = {
         "set": args.set, "fold": args.fold, "image_split_seed": image_split_seed,
         "network": args.network, "weights": NETWORK_WEIGHTS[args.network],
-        "class_names": CLASS_NAMES[args.classes], "learning_rate": args.learning_rate, "max_epochs": args.epochs,
-        "patience": args.patience, "batch_size": BATCH_SIZE, "warmup_epochs": WARMUP_EPOCHS,
+        "class_names": CLASS_NAMES[args.classes], "learning_rate": args.learning_rate, "epochs": args.epochs,
+        "batch_size": BATCH_SIZE, "warmup_epochs": WARMUP_EPOCHS,
         "weight_decay": WEIGHT_DECAY, "seed": args.seed, "torch": torch.__version__, "cars": cars,
     }
     (run_dir / "config.json").write_text(json.dumps(settings, indent=2), encoding="utf-8")
@@ -145,9 +145,6 @@ def train(args, run_dir):
                     shutil.copy(run_dir / "best.pt", run_dir / f"best_{EARLY_EPOCHS}.pt")
                 best, best_epoch = (val_accuracy, -val_loss), epoch
                 save_network(run_dir / "best.pt", network, epoch)
-            if epoch - best_epoch >= args.patience:
-                print(f"[Stop] No improvement since epoch {best_epoch}")
-                break
     save_network(run_dir / "last.pt", network, epoch)
 
 
@@ -161,8 +158,7 @@ def parse_args(arguments=None):
     parser.add_argument("--network", required=True, choices=NETWORK_WEIGHTS)
     parser.add_argument("--classes", required=True, type=int, choices=CLASS_NAMES)
     parser.add_argument("--learning-rate", required=True, type=float)
-    parser.add_argument("--epochs", type=int, default=32, help="Largest number of epochs")
-    parser.add_argument("--patience", type=int, default=8, help="Stop after this many epochs without improvement")
+    parser.add_argument("--epochs", type=int, default=32)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--workers", type=int, default=8, help="Processes that load the training images")
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR)

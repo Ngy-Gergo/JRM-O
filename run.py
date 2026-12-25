@@ -45,7 +45,7 @@ def parse_args(arguments):
 
     for name in ("train", "test"):
         command = commands.add_parser(name)
-        command.add_argument("--epochs", type=int, required=True, help="Largest number of epochs: 32 or 64")
+        command.add_argument("--epochs", type=int, required=True, help="Epochs of the blocks that have no own number")
         command.add_argument("--data-dir", type=Path, default=Path(PATHS["data_dir"]))
         command.add_argument("--output-dir", type=Path, default=Path(PATHS["data_dir"]) / "training_runs")
         if name == "train":

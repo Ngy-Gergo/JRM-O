@@ -1,7 +1,8 @@
 """The list of all trainings, from configs/experiments.json.
 
 A block contains every combination of its settings. Blocks without a learning rate use the one that
-was the best for the network in the "learning rates" block, on the validation cars of fold 0.
+was the best for the network in the "learning rates" block, on the validation cars of fold 0. A block can
+have its own number of epochs.
 """
 
 import csv
@@ -45,7 +46,8 @@ def read_blocks(epochs, runs_dir):
     blocks, rate_runs = {}, []
     for block in json.loads(EXPERIMENTS_FILE.read_text(encoding="utf-8")):
         name = block.pop("name")
-        runs = [dict(zip(block, values), epochs=epochs) for values in itertools.product(*block.values())]
+        runs = [dict(zip(block, values)) for values in itertools.product(*block.values())]
+        runs = [run | {"epochs": run.get("epochs", epochs)} for run in runs]
         if "learning_rate" in block:
             rate_runs = runs
         else:

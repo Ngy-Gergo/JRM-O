@@ -132,12 +132,15 @@ A set can only be continued with the same settings and Blender version. After ch
 | `light` | yes | random direction, strength and colour of the sun |
 | `camera` | yes | random distance (6-40 m) and height (0.5-3 m) |
 | `shadow` | yes | the same lights as in `light`, plus the shadow of the car on the ground |
-| `full` | yes | light, camera and shadow together, plus the three effects below |
+| `full` | yes | light, camera and shadow together, plus background, degradation and occlusion |
 | `background` | uses `clean` | random photo behind the car |
 | `degradation` | uses `clean` | noise, blur, JPEG, low resolution |
 | `occlusion` | uses `clean` | covered or cut-off parts |
+| `randomization` | uses `full` | light, camera, shadow and background together, without degradation and occlusion |
+| `augmentation` | uses `clean` | degradation and occlusion together |
+| `no_background`, `no_degradation`, `no_occlusion` | use `full` | everything except the named effect |
 
-The last three effects (`load_modules`) are applied when an image is loaded for training, see below.
+The background, degradation and occlusion (`load_modules`) are applied when an image is loaded for training, see below.
 
 Every set has the same cars and angles: 32 angle bins, 2 random angles in each, 64 images per car. A random value depends only on the seed, the car, the image index and the module, so any set can be rendered again identically, and new cars do not change the old ones.
 
@@ -204,7 +207,7 @@ python src/training/train.py --set full --fold 0 --network resnet18 --classes 4 
 
 - Networks: `resnet18`, `mobilenet_v3_small`, `efficientnet_b0`, `densenet121`, `resnet50`, `convnext_tiny`, `swin_t`. All start from ImageNet weights, which are downloaded at the first use.
 - Classes: 4, 8 or 16, from the same images.
-- AdamW, batch size 16, 2 warm-up epochs, then a cosine learning rate. At most 32 epochs (`--epochs 64` for the longer round); the training stops early after 8 epochs without a better validation result.
+- AdamW, batch size 16, 2 warm-up epochs, then a cosine learning rate. 32 epochs by default (`--epochs`). There is no early stopping, because the learning rate reaches zero only in the last epoch.
 - The same command gives the same network again on the same computer.
 
 Every run has its own folder in `<data_dir>/training_runs`, named after its settings:
@@ -234,7 +237,7 @@ python run.py train --epochs 32
 python run.py test --epochs 32
 ```
 
-`configs/experiments.json` lists the trainings in blocks, the most important first. A block contains every combination of its settings. The first block trains every network with four learning rates on fold 0; the later blocks use the one with the best validation result. `run.py test` then tests every chosen network on the `clean` and the `full` set. The second round is the same with `--epochs 64`; the two rounds do not touch each other's results. Three trainings run at the same time, each with 4 image loading processes; this was the fastest on an RTX 4080 with an 8-core processor (`--parallel`, `--workers`).
+`configs/experiments.json` lists the trainings in blocks, the most important first. A block contains every combination of its settings. The first block trains every network with four learning rates on fold 0; the later blocks use the one with the best validation result. `run.py test` then tests every chosen network on the `clean` and the `full` set. One block trains three networks for 64 epochs, with the learning rates chosen for 32. Three trainings run at the same time, each with 4 image loading processes; this was the fastest on an RTX 4080 with an 8-core processor (`--parallel`, `--workers`).
 
 `run.py pause`, `resume` and `status` work as for the rendering: running trainings are always finished first, finished ones are skipped, and an interrupted one is started again. A failed training is tried once more, then the others continue; its messages are in `<data_dir>/training_runs/logs`. If `run.py` was stopped by force, check that no `train.py` is still running before `resume`.
 
