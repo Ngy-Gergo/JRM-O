@@ -38,7 +38,8 @@ vehicle_orientation_project/
 |   |   `-- config.py            loads and checks the configs
 |   |-- dataset_tools/
 |   |   |-- inspect_dataset.py
-|   |   `-- make_backgrounds.py  downloads panoramas and cuts background photos
+|   |   |-- make_backgrounds.py  downloads panoramas and cuts background photos
+|   |   `-- kitti_crops.py       cuts the cars out of the training half of KITTI
 |   |-- training/
 |   |   |-- split_dataset.py     5 folds by car
 |   |   |-- load_image.py        rendered image to network input, with the modules below
@@ -55,6 +56,8 @@ vehicle_orientation_project/
 |   |   |-- experiments.py       reads the list of trainings, chooses the learning rates
 |   |   |-- train_all.py         trains every network of the list
 |   |   |-- evaluate_all.py      tests every trained network
+|   |   |-- summarize.py         tables of all test results
+|   |   |-- train_kitti.py       trains two networks on real photos
 |   |   `-- compare_models.py    v0.1
 |   `-- project_tools/
 |-- tests/
@@ -242,6 +245,21 @@ python run.py test --epochs 32
 `run.py pause`, `resume` and `status` work as for the rendering: running trainings are always finished first, finished ones are skipped, and an interrupted one is started again. A failed training is tried once more, then the others continue; its messages are in `<data_dir>/training_runs/logs`. If `run.py` was stopped by force, check that no `train.py` is still running before `resume`.
 
 Three blocks need special options of `train.py`: `--train-cars 15` uses only some of the training cars, `--train-images 960` uses as many images as 15 cars have, but from every car (this separates the number of cars from the number of images), and `--image-split` puts the same cars in every part, to show how much too good the results of such a split are.
+
+```bash
+python src/training/summarize.py
+```
+
+writes the tables of all test results into `results/synthetic`: every tested network, the average and standard deviation of the folds, accuracy by class, by car and by the distance from the class boundary, confusion matrices, the chosen learning rates, and the differences of two kinds of training with 95% intervals (bootstrap over the 64 cars).
+
+## Real Photos (KITTI)
+
+```bash
+python src/dataset_tools/kitti_crops.py
+python src/training/train_kitti.py
+```
+
+This baseline shows what the same networks reach when they learn from real photos. Download the left color images, the labels and the development kit of the KITTI object benchmark into `<data_dir>/kitti`, as zip files, and the split of Chen et al. into `<data_dir>/kitti/chen_split`. Only the training half of the split is used, because the other half is the final test. About 15% of its images, whole recordings, are the validation part. `train_kitti.py` trains ResNet18 and ResNet-50 with four learning rates, then four more seeds with the best one: 16 trainings in `<data_dir>/training_runs_kitti`. The settings are the same as above, but the loss is weighted by class, and the best epoch is chosen by the balanced accuracy, because most cars in KITTI are seen from the back or the front.
 
 ## First Version (v0.1)
 

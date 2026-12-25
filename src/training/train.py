@@ -44,14 +44,14 @@ def learning_rate_share(step, steps_per_epoch, epochs):
     return (1 + math.cos(math.pi * (step - warmup) / max(total - warmup, 1))) / 2
 
 
-def train_epoch(network, batches, optimizer, scheduler, device):
+def train_epoch(network, batches, optimizer, scheduler, device, class_weights=None):
     """Return the average loss and the accuracy on the training images."""
     network.train()
     loss_sum = correct = count = 0
     for images, classes in batches:
         images, classes = images.to(device), classes.to(device)
         outputs = network(images)
-        loss = cross_entropy(outputs, classes)
+        loss = cross_entropy(outputs, classes, class_weights)
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
