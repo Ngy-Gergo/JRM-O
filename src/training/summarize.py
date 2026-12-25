@@ -196,7 +196,9 @@ def main():
     for first in plain:
         for second in plain:
             changed = [name for name, a, b in zip(KEY, first, second) if a != b]
-            if first < second and len(changed) == 1 and changed[0] not in ("classes", "test_set"):
+            # best_32 exists only in some folds, so such a group may have fewer cars than the other.
+            same_cars = plain[first].keys() == plain[second].keys()
+            if first < second and same_cars and len(changed) == 1 and changed[0] not in ("classes", "test_set"):
                 values = [plain[second][car] - plain[first][car] for car in plain[first]]
                 low, high = interval(values)
                 differences.append(dict(zip(KEY, first)) | {
